@@ -1,15 +1,23 @@
 export type LLMProvider = 'claude' | 'openai' | 'gemini';
 
-export type AnalysisMode = 'usability' | 'craft';
+export type AnalysisMode = 'usability' | 'craft' | 'quick' | 'inclusive';
 
 export type Platform = 'Mobile' | 'Tablet' | 'Desktop';
+
+export interface DesignContext {
+  userGoal?: string;
+  stage?: 'wireframe' | 'beta' | 'production';
+  constraints?: string[];
+  specificConcerns?: string[];
+  context?: string;
+}
 
 export interface FrameResult {
   frameId: string;
   frameName: string;
   platform: Platform;
   width: number;
-  result: AnalysisResult;
+  result: DesignReviewResult | AnalysisResult; // Support both old and new format
 }
 
 export interface ApiKeys {
@@ -34,6 +42,7 @@ export interface InteractiveElement {
   destinationIds: string[];
 }
 
+// Legacy Finding interface (for backward compatibility)
 export interface Finding {
   principle: string;
   issue: string;
@@ -43,10 +52,33 @@ export interface Finding {
   confidence?: 'High' | 'Medium' | 'Low';
 }
 
+// Legacy AnalysisResult interface
 export interface AnalysisResult {
   findings: Finding[];
   score: number;
   summary: string;
+}
+
+// New Design Review Engine interfaces (v2)
+export interface DesignFinding {
+  observation: string;
+  location: string;
+  whyItMatters: string;
+  refinement: string;
+  principleReference?: string;
+}
+
+export interface DesignReviewLayer {
+  findings: DesignFinding[];
+  summary: string;
+}
+
+export interface DesignReviewResult {
+  structuralClarity: DesignReviewLayer;
+  cognitiveEfficiency: DesignReviewLayer;
+  behavioralConfidence: DesignReviewLayer;
+  overallAssessment: string;
+  confidence: 'High' | 'Medium' | 'Low';
 }
 
 export interface E2EStep {
@@ -55,7 +87,7 @@ export interface E2EStep {
   frameName: string;
   agentReasoning: string;
   elementClicked: string | null;
-  findings: Finding[];
+  findings: Finding[] | DesignFinding[];
   isComplete: boolean;
   isStuck: boolean;
 }

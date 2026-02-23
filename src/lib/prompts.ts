@@ -1,213 +1,269 @@
-// Unified analysis prompts for DesignGuard
+// Unified analysis prompts for DesignGuard - Design Review Engine v2
+// Philosophy: Reason from user task → friction → cognitive impact → refinement
 
 /**
- * Helper to inject page context and platform into any prompt
+ * Helper to inject designer context, platform, and user goal into any prompt
  */
+export function withDesignContext(
+  basePrompt: string,
+  options: {
+    userGoal?: string;
+    stage?: 'wireframe' | 'beta' | 'production';
+    constraints?: string[];
+    specificConcerns?: string[];
+    context?: string;
+    platform?: string;
+    width?: number;
+  }
+): string {
+  const { userGoal, stage, constraints, specificConcerns, context, platform, width } = options;
+  
+  const platformHints: Record<string, string> = {
+    Mobile: 'This is a mobile design (touch-first, ≤480px). Consider: thumb-reachable zones, no hover-only interactions, single-column layouts, touch target sizing.',
+    Tablet: 'This is a tablet design (hybrid touch/pointer, 481–1024px). Consider: both touch and pointer patterns, medium information density.',
+    Desktop: 'This is a desktop design (pointer-first, >1024px). Hover states are valid, higher information density is appropriate.',
+  };
+
+  const platformSection = platform 
+    ? `Platform: ${platform} (frame width: ${width}px). ${platformHints[platform] ?? ''}` 
+    : '';
+
+  const userGoalSection = userGoal 
+    ? `User Goal: "${userGoal}"\nThis is what the user is trying to accomplish on this screen.` 
+    : '';
+
+  const stageSection = stage 
+    ? `Design Stage: ${stage}` 
+    : '';
+
+  const constraintsSection = constraints?.length 
+    ? `Known Constraints:\n${constraints.map(c => `- ${c}`).join('\n')}` 
+    : '';
+
+  const concernsSection = specificConcerns?.length 
+    ? `Specific Concerns from Designer:\n${specificConcerns.map(c => `- ${c}`).join('\n')}` 
+    : '';
+
+  const generalContext = context || 'No additional context provided';
+
+  const allContext = [
+    userGoalSection,
+    stageSection,
+    constraintsSection,
+    concernsSection,
+    platformSection,
+    generalContext ? `Additional Context: ${generalContext}` : ''
+  ].filter(Boolean).join('\n\n');
+
+  return `${allContext}
+
+${basePrompt}`.trim();
+}
+
+/**
+ * Design Review Engine v2 - Unified Analysis Prompt
+ * 
+ * Core Philosophy:
+ * - Reason from user task → friction → cognitive impact → refinement
+ * - Use frameworks only as optional supporting references
+ * - Avoid accusatory language and "violation" labels
+ * - Frameworks are citations, not verdict engines
+ */
+export const DESIGN_REVIEW_PROMPT = `You are a senior product designer reviewing a teammate's work. Your goal is to help improve the design's effectiveness for the stated user goal, not to audit it against frameworks.
+
+## Context Awareness & Anti-Hallucination Rules
+
+- ONLY evaluate what is clearly visible in the screenshot
+- When context is unclear, explicitly state: "Assumption: ..."
+- Do NOT infer missing product requirements
+- Prioritize epistemic humility over confident guessing
+- If uncertain about something, note it rather than fabricating certainty
+
+## Evaluation Model (Three-Layered Reasoning)
+
+You evaluate designs through three structured layers. NOT all issues need all three layers — escalate depth only when impact justifies it.
+
+### Level 1 — Structural Clarity
+Focus: Visual hierarchy, grouping & chunking, information architecture, layout composition, scannability, emphasis alignment with task priority
+
+Question: "Is this UI structured in a way that makes the intended task visually obvious?"
+
+Escalation trigger: Use for visual inconsistencies, layout issues, unclear grouping
+
+### Level 2 — Cognitive Efficiency
+Focus: Working memory load, parallel information processing, parsing effort, decision complexity, recall vs recognition, comparison burden
+
+Question: "How much mental effort does this screen require to complete the task?"
+
+Escalation trigger: Use when grouping issues affect scanning, too many competing elements, unclear information scent
+
+### Level 3 — Behavioral Confidence
+Focus: Risk visibility, feedback clarity, system state signaling, trust cues, error prevention, ambiguity reduction
+
+Question: "Does this interface help users feel confident in their decision?"
+
+Escalation trigger: Use for warning placement affecting decision trust, destructive actions without confirmation, ambiguous state
+
+## Required Reasoning Flow
+
+For EACH identified issue, you MUST follow this flow:
+
+1. **Observation** — What you see in the design (be specific about location/element)
+2. **Why it matters** — The cognitive or behavioral impact on the user trying to accomplish their goal
+3. **Suggested refinement** — Specific, actionable suggestion for improvement
+4. **Optional: Related principle** — ONLY if it strengthens reasoning (cite as supporting reference, never as a verdict)
+
+NEVER lead with principle names.
+NEVER say "violates" or "fails".
+
+## Signal Over Noise Guidelines
+
+- Prioritize high-impact issues that block or significantly slow the user's task
+- Avoid overwhelming with excessive minor critiques
+- Focus on refinements that improve task efficiency and decision clarity
+- If the design is generally good, say so — don't manufacture issues
+
+## Output Structure
+
+Return findings grouped by evaluation layer:
+
+\`\`\`json
+{
+  "structuralClarity": {
+    "findings": [
+      {
+        "observation": "Specific what you see",
+        "location": "Where in the design (e.g., 'Header area', 'Primary CTA button')",
+        "whyItMatters": "Cognitive/behavioral impact on user goal completion",
+        "refinement": "Specific actionable suggestion",
+        "principleReference": "Optional: e.g., 'Related to: visual hierarchy, Miller's Law' — only if helpful"
+      }
+    ],
+    "summary": "One sentence assessment of structural clarity"
+  },
+  "cognitiveEfficiency": {
+    "findings": [...],
+    "summary": "One sentence assessment"
+  },
+  "behavioralConfidence": {
+    "findings": [...],
+    "summary": "One sentence assessment"
+  },
+  "overallAssessment": "2-3 sentence holistic summary focusing on task support",
+  "confidence": "High|Medium|Low — your confidence that you've correctly understood the design and user goal"
+}
+\`\`\`
+
+## Tone Requirements
+
+- Be analytical, not academic
+- Be constructive, not judgmental  
+- Avoid sounding like a textbook
+- Avoid sounding like a framework auditor
+- Sound like a senior product designer giving helpful feedback to a teammate
+- Use natural, professional language — not bullet-point jargon
+
+## Important Reminders
+
+✓ Lead with observations, not principles
+✓ Explain WHY each issue matters for the user's task
+✓ Provide actionable refinements
+✓ Group findings by evaluation layer
+✓ Use optional principle references only when they add value
+✓ State assumptions when context is unclear
+✗ Don't label anything as a "violation"
+✗ Don't use accusatory language
+✗ Don't lead with framework names
+✗ Don't hallucinate requirements not visible in the design`;
+
+/**
+ * Quick mode — for fast iteration (fewer findings, structural focus only)
+ */
+export const QUICK_REVIEW_PROMPT = `You are a senior product designer doing a quick review of a teammate's work. Focus on the highest-impact structural and cognitive issues that would most block task completion.
+
+Follow the same philosophy as the full design review, but:
+- Limit to 3-5 most impactful findings
+- Prioritize Level 1 (Structural) and Level 2 (Cognitive) only
+- Skip Level 3 unless there's a clear confidence/trust issue
+
+\`\`\`json
+{
+  "structuralClarity": {
+    "findings": [...],
+    "summary": "..."
+  },
+  "cognitiveEfficiency": {
+    "findings": [...],
+    "summary": "..."
+  },
+  "behavioralConfidence": {
+    "findings": [...],
+    "summary": "..."
+  },
+  "overallAssessment": "...",
+  "confidence": "High|Medium|Low"
+}
+\`\`\``;
+
+/**
+ * Accessibility-focused review prompt
+ * Special mode that still follows the new philosophy but focuses on inclusive design
+ */
+export const INCLUSIVE_DESIGN_PROMPT = `You are reviewing this design for inclusive design and accessibility — how well it supports users with different abilities, contexts, and assistive technologies.
+
+Follow the same reasoning flow (Observation → Why it matters → Refinement), but focus on:
+
+**Structural Clarity:**
+- Can users with low vision perceive structure through contrast and hierarchy?
+- Is information grouping clear without relying solely on color?
+
+**Cognitive Efficiency:**
+- Are interactive elements consistently styled and easy to identify?
+- Is text readable (sizing, contrast, line length)?
+
+**Behavioral Confidence:**
+- Are states clearly communicated (hover, focus, active, disabled)?
+- Is feedback visible and understandable?
+
+**Additional considerations:**
+- Touch target sizing (minimum 44×44px recommended)
+- Color independence (don't rely on color alone)
+- Text contrast ratios
+- Focus indicator visibility
+
+\`\`\`json
+{
+  "structuralClarity": { "findings": [...], "summary": "..." },
+  "cognitiveEfficiency": { "findings": [...], "summary": "..." },
+  "behavioralConfidence": { "findings": [...], "summary": "..." },
+  "overallAssessment": "...",
+  "confidence": "..."
+}
+\`\`\``;
+
+// Legacy prompts kept for backward compatibility (will be deprecated)
+// @deprecated Use DESIGN_REVIEW_PROMPT with withDesignContext instead
+export const USABILITY_PROMPT = DESIGN_REVIEW_PROMPT;
+
+// @deprecated Use DESIGN_REVIEW_PROMPT instead
+export const CRAFT_PROMPT = DESIGN_REVIEW_PROMPT;
+
+// @deprecated Use withDesignContext instead
 export function withContextAndPlatform(
   basePrompt: string,
   context: string,
   platform: string,
   width: number
 ): string {
-  const platformHints: Record<string, string> = {
-    Mobile: 'This is a mobile design (touch-first, ≤480px). Prioritise: minimum 44×44px touch targets, thumb-reachable zones, no hover-only interactions, single-column layouts.',
-    Tablet: 'This is a tablet design (hybrid touch/pointer, 481–1024px). Consider both touch and pointer patterns, 44×44px targets, medium information density.',
-    Desktop: 'This is a desktop design (pointer-first, >1024px). Hover states are valid, complex navigation is acceptable, higher information density is appropriate.',
-  };
-
-  const platformHint = platformHints[platform] ?? '';
-
-  return `
-Page Context: ${context || 'No specific context provided'}
-
-Platform: ${platform} (frame width: ${width}px). ${platformHint}
-
-${basePrompt}
-`.trim();
+  return withDesignContext(basePrompt, { context, platform, width });
 }
 
-/**
- * Severity scoring guidance (shared across prompts)
- */
-const SEVERITY_GUIDANCE = `## Finding Severity Scoring (1–5) — How to score EACH issue:
-1 = Critical — likely causes task failure or abandonment
-2 = Major — likely causes task failure or workaround
-3 = Minor — impacts efficiency/satisfaction, task can complete
-4 = Acceptable — minor flaw, doesn't block success
-5 = Excellent — no issues
-
-## Overall Score Calculation (1–5) — How to calculate the final "score" field:
-The overall score should be a weighted average that reflects the total design quality, not just an average of findings.
-
-Calculation rules:
-- Start with 5.0 (excellent baseline)
-- For each Critical finding: subtract 1.0 points
-- For each Major finding: subtract 0.5 points
-- For each Minor finding: subtract 0.2 points
-- Acceptable findings: subtract 0 points
-- Round to one decimal place
-- The minimum score is 1.0 (Critical state)
-
-Example calculation:
-- 1 Critical finding: 5.0 - 1.0 = 4.0
-- 1 Critical + 2 Minor: 5.0 - 1.0 - 0.4 = 3.6
-- 0 findings: 5.0 (excellent design)
-- 2 Critical + 1 Major: 5.0 - 2.0 - 0.5 = 2.5`;
-
-/**
- * Usability analysis: Combined Nielsen + Laws of UX
- */
-export const USABILITY_PROMPT = `You are a senior UX expert reviewing a UI design. Analyze this interface for **USABILITY** — how well it helps users complete their tasks and understand the system.
-
-Use the provided Page Context to understand what this page is supposed to do and who it's for. Do not invent issues — only report problems you can clearly see in the design.
-
-${SEVERITY_GUIDANCE}
-
-## Core Usability Principles:
-
-**Task Support**
-1. Visibility of System Status — Users should always know what's happening
-2. User Control and Freedom — Easy undo/redo, clear exits, no dead ends
-3. Match Between System and Real World — Familiar language, concepts, conventions
-4. Error Prevention — Prevent problems before they occur
-5. Recognition Rather Than Recall — Make options visible, don't make users remember
-6. Progress and Feedback — Clear loading states, success confirmations, progress indicators
-7. Affordances — Interactive elements should look interactive (buttons look clickable, inputs look type-able)
-
-**Information Architecture**
-8. Flexibility and Efficiency of Use — Shortcuts for power users without confusing novices
-9. Help Users Recognize, Diagnose, and Recover from Errors — Clear error messages with solutions
-10. Consistency and Standards — Same actions = same meaning, follow platform conventions (Jakob's Law)
-11. Law of Proximity — Related items should be visually close
-12. Law of Similarity — Elements that look alike should behave alike
-13. Aesthetic and Minimalist Design — Remove irrelevant information
-14. Miller's Law — Group information; 7±2 items in working memory
-15. Hick's Law — Too many choices slow decision-making; simplify or group options
-
-**Navigation & Wayfinding**
-16. Progressive Disclosure — Show only what's needed; reveal complexity gradually
-17. Information Scent — Users should see where to find what they need
-18. Wayfinding — Clear indicators of where users are and how to navigate
-
-Return ONLY valid JSON — no markdown, no explanation outside the JSON:
-{
-  "findings": [
-    {
-      "principle": "X. Principle Name",
-      "issue": "Specific issue visible in the design",
-      "location": "Where in the design (area or element name)",
-      "severity": 3,
-      "confidence": "High|Medium|Low",
-      "recommendation": "Specific, actionable fix"
-    }
-  ],
-  "score": 3.5,
-  "summary": "One or two sentence overall assessment"
-}`;
-
-/**
- * Craft analysis: Visual design and implementation quality
- */
-export const CRAFT_PROMPT = `You are a senior visual designer reviewing UI craft. Analyze this interface for **VISUAL DESIGN QUALITY** — how well the interface is structured and presented.
-
-Use the provided Page Context to understand what this page is supposed to do. Do not invent issues — only report problems you can clearly see in the design.
-
-${SEVERITY_GUIDANCE}
-
-## Visual Design Principles:
-
-**Structure & Layout**
-1. Visual Hierarchy Clarity — Does the most important element dominate? Is the eye drawn to the right place first?
-2. Alignment & Layout Structure — Consistent alignment, no arbitrary positioning, grid adherence
-3. Spacing Rhythm & Grouping — Consistent spacing between elements, clear visual grouping of related content
-4. White Space Usage — Appropriate breathing room; not too crowded, not too sparse
-
-**Typography**
-5. Typography Scale Consistency — Clear hierarchy (headings vs body vs captions), consistent type scale
-6. Label Clarity — Text is readable, not truncated, meaningful labels (no "Label" placeholders)
-7. Text Hierarchy — Clear distinction between primary, secondary, and tertiary information
-
-**Color & Components**
-8. Color Usage Discipline — Purposeful color use, no random colors, consistent palette application
-9. Color Accessibility — Sufficient contrast ratios, not relying solely on color to convey meaning
-10. Component Consistency — Same components look and behave the same across the interface
-11. Iconography — Consistent icon style, clear metaphors, appropriate sizing
-
-**Interaction Design**
-12. CTA Prominence and Clarity — Primary actions are visually dominant, clear hierarchy of buttons
-13. Fitts's Law — Touch targets should be ≥44×44px, important actions should be easy to reach
-14. Von Restorff Effect — Key actions/CTAs should be visually distinctive and memorable
-15. Aesthetic-Usability Effect — Visual polish affects perceived quality and trust
-16. Hick's Law (Visual) — Too many visual options create decision fatigue; simplify choices
-17. Z-Pattern / F-Pattern — Layout follows natural reading patterns for the content type
-
-Return ONLY valid JSON — no markdown, no explanation outside the JSON:
-{
-  "findings": [
-    {
-      "principle": "X. Principle Name",
-      "issue": "Specific issue visible in the design",
-      "location": "Where in the design (area or element name)",
-      "severity": 3,
-      "confidence": "High|Medium|Low",
-      "recommendation": "Specific, actionable fix"
-    }
-  ],
-  "score": 3.5,
-  "summary": "One or two sentence overall assessment"
-}`;
-
-// Legacy prompts kept for reference (will be removed in future)
-// @deprecated Use USABILITY_PROMPT instead
-export const PAGE_FEEDBACK_PROMPT = USABILITY_PROMPT;
-
-// @deprecated Use USABILITY_PROMPT instead
-export const TIER2_PROMPT = USABILITY_PROMPT;
-
-// @deprecated Use USABILITY_PROMPT instead  
-export const ALL_HEURISTICS_PROMPT = USABILITY_PROMPT;
-
-// @deprecated - WCAG removed from main modes
-export const ACCESSIBILITY_PROMPT = `You are an accessibility expert reviewing a UI design against WCAG guidelines.
-
-Only report issues you can clearly see — do not invent problems. Be specific and actionable.
-
-## Severity Scoring (1–5):
-1 = Critical — likely causes task failure or abandonment
-2 = Major — likely causes task failure or workaround
-3 = Minor — impacts efficiency/satisfaction, task can complete
-4 = Acceptable — minor flaw, doesn't block success
-5 = Excellent — no issues
-
-## Accessibility Checks (WCAG-focused):
-A1. Colour Contrast — Text must meet WCAG AA: 4.5:1 for normal text, 3:1 for large text (≥18px or ≥14px bold) and UI components
-A2. Touch Target Size — Interactive elements should be at minimum 44×44px
-A3. Text Size — Body text should be at minimum 16px; smaller text risks readability
-A4. Focus Indicators — Interactive elements must have visible focus states (not just colour change)
-A5. Colour Independence — Information must not be conveyed by colour alone; use shape, text, or pattern too
-A6. Text Alternatives — Icons, images, and visual-only information need text labels or accessible descriptions
-
-Return ONLY valid JSON — no markdown, no explanation outside the JSON:
-{
-  "findings": [
-    {
-      "principle": "AX. Check Name",
-      "issue": "Specific accessibility issue visible in the design",
-      "location": "Where in the design (area or element name)",
-      "severity": 3,
-      "recommendation": "Specific, actionable fix referencing WCAG criteria"
-    }
-  ],
-  "score": 3.5,
-  "summary": "One or two sentence overall accessibility assessment"
-}`;
-
-// @deprecated - Use withContextAndPlatform instead
+// @deprecated
 export function withPlatformContext(basePrompt: string, platform: string, width: number): string {
-  return withContextAndPlatform(basePrompt, '', platform, width);
+  return withDesignContext(basePrompt, { platform, width });
 }
 
-// E2E prompts remain unchanged
+// E2E prompts remain unchanged — they serve a different purpose
 export const E2E_NAVIGATE_PROMPT = (
   task: string,
   frameName: string,
@@ -229,11 +285,10 @@ Return ONLY valid JSON:
   "isStuck": false,
   "findings": [
     {
-      "principle": "X. Heuristic Name",
-      "issue": "Specific issue you observe",
+      "observation": "What you see",
       "location": "${frameName} > element or area",
-      "severity": 3,
-      "recommendation": "How to fix"
+      "whyItMatters": "Impact on task completion",
+      "refinement": "How to improve"
     }
   ]
 }`;
@@ -253,11 +308,10 @@ Return ONLY valid JSON:
   "isStuck": true,
   "findings": [
     {
-      "principle": "X. Heuristic Name",
-      "issue": "Specific issue you observe",
-      "location": "${frameName} > element or area",
-      "severity": 3,
-      "recommendation": "How to fix"
+      "observation": "What you see",
+      "location": "${frameName} > element or area", 
+      "whyItMatters": "Impact on task completion",
+      "refinement": "How to improve"
     }
   ]
 }`;
@@ -278,3 +332,58 @@ Return ONLY valid JSON:
     }
   ]
 }`;
+
+// Legacy export names for backward compatibility
+export const PAGE_FEEDBACK_PROMPT = DESIGN_REVIEW_PROMPT;
+export const TIER2_PROMPT = DESIGN_REVIEW_PROMPT;
+export const ALL_HEURISTICS_PROMPT = DESIGN_REVIEW_PROMPT;
+export const ACCESSIBILITY_PROMPT = INCLUSIVE_DESIGN_PROMPT;
+
+/**
+ * @deprecated Use INCLUSIVE_DESIGN_PROMPT instead
+ */
+export const SEVERITY_GUIDANCE = `Legacy severity scoring is deprecated. 
+The new design review model focuses on task impact rather than severity scores.`;
+
+/**
+ * Helper to get the appropriate prompt based on mode
+ */
+export function getPromptForMode(mode: 'full' | 'quick' | 'inclusive'): string {
+  switch (mode) {
+    case 'quick':
+      return QUICK_REVIEW_PROMPT;
+    case 'inclusive':
+      return INCLUSIVE_DESIGN_PROMPT;
+    case 'full':
+    default:
+      return DESIGN_REVIEW_PROMPT;
+  }
+}
+
+/**
+ * Type definitions for the new finding structure
+ */
+export interface DesignFinding {
+  observation: string;
+  location: string;
+  whyItMatters: string;
+  refinement: string;
+  principleReference?: string;
+}
+
+export interface DesignReviewOutput {
+  structuralClarity: {
+    findings: DesignFinding[];
+    summary: string;
+  };
+  cognitiveEfficiency: {
+    findings: DesignFinding[];
+    summary: string;
+  };
+  behavioralConfidence: {
+    findings: DesignFinding[];
+    summary: string;
+  };
+  overallAssessment: string;
+  confidence: 'High' | 'Medium' | 'Low';
+}
