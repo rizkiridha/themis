@@ -96,6 +96,33 @@ export default function PageFeedback({ provider, apiKey }: Props) {
   const [designStage, setDesignStage] = useState<'wireframe' | 'beta' | 'production' | ''>('');
   const [constraints, setConstraints] = useState('');
   const [specificConcerns, setSpecificConcerns] = useState('');
+  const [thinkingMessage, setThinkingMessage] = useState('');
+
+  const THINKING_MESSAGES = [
+    { msg: "🧠 Thinking hard about this design...", delay: 0 },
+    { msg: "🔍 Making review - checking for UX issues...", delay: 2000 },
+    { msg: "📐 Contemplating the layout structure...", delay: 5000 },
+    { msg: "⚡ Just a bit more - crunching the numbers...", delay: 8000 },
+    { msg: "✨ Writing up the findings...", delay: 11000 },
+    { msg: "🎨 Polishing the recommendations...", delay: 14000 },
+    { msg: "🚀 Almost done!", delay: 17000 },
+  ];
+
+  // Cycle through thinking messages
+  useEffect(() => {
+    if (!isAnalyzing) {
+      setThinkingMessage('');
+      return;
+    }
+
+    const showNextMessage = (index: number) => {
+      if (index >= THINKING_MESSAGES.length) return;
+      setThinkingMessage(THINKING_MESSAGES[index].msg);
+      setTimeout(() => showNextMessage(index + 1), THINKING_MESSAGES[index].delay);
+    };
+
+    showNextMessage(0);
+  }, [isAnalyzing]);
 
   const pendingRef = useRef(0);
   const imagesRef = useRef<ImagePayload[]>([]);
@@ -243,9 +270,9 @@ export default function PageFeedback({ provider, apiKey }: Props) {
 
   // Show input form
   return (
-    <div className="flex flex-col h-full">
+    <div className="flex flex-col h-full pb-4">
       {/* Controls */}
-      <div className="p-4 space-y-4">
+      <div className="p-4 space-y-4 shrink-0">
         <div className="flex items-center justify-between">
           <span className="text-[10px] font-semibold text-gray-400 uppercase tracking-wide">
             Selected Frame
@@ -389,9 +416,7 @@ export default function PageFeedback({ provider, apiKey }: Props) {
           {isAnalyzing ? (
             <span className="flex items-center justify-center gap-2">
               <span className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin" />
-              {progress.current > 0 && progress.total > 1
-                ? `Analyzing ${progress.current} of ${progress.total}…`
-                : 'Analyzing…'}
+              {thinkingMessage || 'Analyzing…'}
             </span>
           ) : (
             `Analyze Frame`

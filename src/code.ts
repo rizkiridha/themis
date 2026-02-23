@@ -1,4 +1,4 @@
-figma.showUI(__html__, { width: 480, height: 760, themeColors: false });
+figma.showUI(__html__, { width: 480, height: 700, themeColors: false });
 
 function uint8ToBase64(bytes: Uint8Array): string {
   const chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';

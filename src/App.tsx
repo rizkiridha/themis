@@ -9,9 +9,10 @@ import LLMDropdown from './components/LLMDropdown';
 type Tab = 'page' | 'e2e';
 type View = 'main' | 'settings';
 
-const MIN_HEIGHT = 400;
-const MAX_HEIGHT = 1200;
-const WIDTH = 480;
+const MIN_HEIGHT = 500;
+const MAX_HEIGHT = 900;
+const DEFAULT_WIDTH = 480;
+const DEFAULT_HEIGHT = 700;
 
 export default function App() {
   const [view, setView] = useState<View>('main');
@@ -29,7 +30,7 @@ export default function App() {
     function onMouseMove(ev: MouseEvent) {
       const delta = ev.clientY - dragStartY.current;
       const newH = Math.min(MAX_HEIGHT, Math.max(MIN_HEIGHT, dragStartH.current + delta));
-      parent.postMessage({ pluginMessage: { type: 'resize', width: WIDTH, height: Math.round(newH) } }, '*');
+      parent.postMessage({ pluginMessage: { type: 'resize', width: DEFAULT_WIDTH, height: Math.round(newH) } }, '*');
     }
 
     function onMouseUp() {
@@ -111,7 +112,7 @@ export default function App() {
       </div>
 
       {/* Tab content */}
-      <div className="flex-1 overflow-hidden">
+      <div className="flex-1 overflow-y-auto">
         {activeTab === 'page' ? (
           <PageFeedback provider={provider} apiKey={apiKeys[provider]} />
         ) : (
