@@ -1,0 +1,26 @@
+{
+  "name": "themis",
+  "version": "1.0.0",
+  "description": "Figma plugin for automated UX/UI review using vision LLMs",
+  "scripts": {
+    "build": "node build.js",
+    "watch": "node build.js --watch",
+    "dev": "node build.js --watch"
+  },
+  "keywords": ["figma", "plugin", "ux", "ui", "design", "review", "ai", "llm"],
+  "license": "MIT",
+  "devDependencies": {
+    "@figma/plugin-typings": "^1.100.0",
+    "@types/react": "^18.3.0",
+    "@types/react-dom": "^18.3.0",
+    "autoprefixer": "^10.4.0",
+    "esbuild": "^0.20.0",
+    "postcss": "^8.4.0",
+    "tailwindcss": "^3.4.0",
+    "typescript": "^5.3.0"
+  },
+  "dependencies": {
+    "react": "^18.3.0",
+    "react-dom": "^18.3.0"
+  }
+}
