@@ -24,7 +24,20 @@ figma.ui.onmessage = async (msg) => {
     figma.ui.resize(msg.width, msg.height);
   }
 
-  // ── Settings ────────────────────────────────────────────────────────────────
+  // ── Get Figma Specs (for MCP-style detailed analysis) ───────────────────────
+
+  if (msg.type === 'get-frame-specs') {
+    const node = figma.getNodeById(msg.frameId);
+    if (!node) {
+      figma.ui.postMessage({ type: 'frame-specs', frameId: msg.frameId, specs: null });
+      return;
+    }
+
+    const specs = extractFrameSpecs(node);
+    figma.ui.postMessage({ type: 'frame-specs', frameId: msg.frameId, specs });
+  }
+
+  // ── Settings ───────────────────────────────────────────────────────────────
 
   if (msg.type === 'get-settings') {
     const [keysRaw, defaultProvider] = await Promise.all([
@@ -165,3 +178,174 @@ figma.on('selectionchange', () => {
     count: frames.length,
   });
 });
+
+// ── Extract Comprehensive Figma Specs ───────────────────────────────────────
+
+interface FrameSpecs {
+  id: string;
+  name: string;
+  type: string;
+  width: number;
+  height: number;
+  layoutMode: string | null;
+  primaryAxisSizing: string | null;
+  counterAxisSizing: string | null;
+  itemSpacing: number | null;
+  paddingTop: number;
+  paddingRight: number;
+  paddingBottom: number;
+  paddingLeft: number;
+  fills: any[];
+  strokes: any[];
+  effects: any[];
+  cornerRadius: any;
+  constraints: { horizontal: string; vertical: string } | null;
+  typography: any[];
+  children: any[];
+  componentInfo: { isComponent: boolean; componentName: string | null; variant: string | null } | null;
+  designTokens: Record<string, any>;
+  layerHierarchy: string;
+}
+
+function extractFrameSpecs(node: SceneNode): FrameSpecs {
+  const base = {
+    id: node.id,
+    name: node.name,
+    type: node.type,
+    width: 'width' in node ? node.width : 0,
+    height: 'height' in node ? node.height : 0,
+  };
+
+  let layoutMode: string | null = null;
+  let primaryAxisSizing: string | null = null;
+  let counterAxisSizing: string | null = null;
+  let itemSpacing: number | null = null;
+  let paddingTop = 0, paddingRight = 0, paddingBottom = 0, paddingLeft = 0;
+  let constraints: { horizontal: string; vertical: string } | null = null;
+
+  if ('layoutMode' in node && node.layoutMode) {
+    layoutMode = node.layoutMode === 'HORIZONTAL' ? 'Horizontal' : 'Vertical';
+    primaryAxisSizing = node.primaryAxisSizingMode === 'FIXED' ? 'Fixed' : 'Auto';
+    counterAxisSizing = node.counterAxisSizingMode === 'FIXED' ? 'Fixed' : 'Auto';
+    itemSpacing = node.itemSpacing;
+    paddingTop = node.paddingTop;
+    paddingRight = node.paddingRight;
+    paddingBottom = node.paddingBottom;
+    paddingLeft = node.paddingLeft;
+  }
+
+  if ('constraints' in node) {
+    constraints = {
+      horizontal: node.constraints.horizontal,
+      vertical: node.constraints.vertical,
+    };
+  }
+
+  const fills = 'fills' in node ? (node.fills as any[]).filter(f => f.type === 'SOLID').map(f => ({
+    color: f.color ? rgbToHex(f.color) : null,
+    opacity: f.opacity ?? 1,
+  })) : [];
+
+  const strokes = 'strokes' in node ? (node.strokes as any[]).filter(s => s.type === 'SOLID').map(s => ({
+    color: s.color ? rgbToHex(s.color) : null,
+  })) : [];
+
+  const effects = 'effects' in node ? (node.effects as any[]).map(e => ({
+    type: e.type,
+    visible: e.visible,
+    color: e.color ? rgbToHex(e.color) : null,
+    offset: e.offset,
+    radius: e.radius,
+  })) : [];
+
+  const cornerRadius = 'cornerRadius' in node ? node.cornerRadius : null;
+
+  const typography: any[] = [];
+  if ('children' in node) {
+    for (const child of (node as any).children) {
+      if ('characters' in child && 'style' in child) {
+        typography.push({
+          text: child.characters.substring(0, 100),
+          fontFamily: child.style.fontFamily,
+          fontSize: child.style.fontSize,
+          fontWeight: child.style.fontWeight,
+          lineHeight: child.style.lineHeightPx,
+          letterSpacing: child.style.letterSpacing,
+          textAlign: child.style.textAlignHorizontal,
+        });
+      }
+    }
+  }
+
+  let componentInfo: { isComponent: boolean; componentName: string | null; variant: string | null } | null = null;
+  if (node.type === 'COMPONENT' || node.type === 'INSTANCE') {
+    componentInfo = {
+      isComponent: true,
+      componentName: node.type === 'COMPONENT' ? node.name : (node as InstanceNode).componentId ? `Instance of ${(node as InstanceNode).componentId.split(':')[1]}` : null,
+      variant: node.type === 'COMPONENT' && 'variantProperties' in node ? node.variantProperties : null,
+    };
+  }
+
+  const designTokens: Record<string, any> = {};
+  if ('boundVariables' in node) {
+    const vars = node.boundVariables;
+    if (vars) {
+      for (const [key, value] of Object.entries(vars)) {
+        if (value && typeof value === 'object' && 'type' in value) {
+          designTokens[key] = value.type;
+        }
+      }
+    }
+  }
+
+  const layerHierarchy = buildLayerHierarchy(node, 0);
+
+  return {
+    ...base,
+    layoutMode,
+    primaryAxisSizing,
+    counterAxisSizing,
+    itemSpacing,
+    paddingTop,
+    paddingRight,
+    paddingBottom,
+    paddingLeft,
+    fills,
+    strokes,
+    effects,
+    cornerRadius,
+    constraints,
+    typography,
+    children: 'children' in node ? (node.children as SceneNode[]).slice(0, 20).map(c => ({
+      name: c.name,
+      type: c.type,
+      width: 'width' in c ? c.width : 0,
+      height: 'height' in c ? c.height : 0,
+    })) : [],
+    componentInfo,
+    designTokens,
+    layerHierarchy,
+  };
+}
+
+function rgbToHex(color: { r: number; g: number; b: number }): string {
+  const r = Math.round(color.r * 255);
+  const g = Math.round(color.g * 255);
+  const b = Math.round(color.b * 255);
+  return '#' + [r, g, b].map(x => x.toString(16).padStart(2, '0')).join('');
+}
+
+function buildLayerHierarchy(node: SceneNode, depth: number): string {
+  const indent = '  '.repeat(depth);
+  let result = `${indent}${node.name} (${node.type})`;
+  if ('children' in node && node.children.length > 0) {
+    const maxChildren = depth < 3 ? node.children.length : 5;
+    for (let i = 0; i < Math.min(maxChildren, node.children.length); i++) {
+      result += '\n' + buildLayerHierarchy(node.children[i] as SceneNode, depth + 1);
+    }
+    if (node.children.length > maxChildren) {
+      result += '\n' + indent + `  ... and ${node.children.length - maxChildren} more`;
+    }
+  }
+  return result;
+}

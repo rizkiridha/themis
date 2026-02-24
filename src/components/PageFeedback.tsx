@@ -9,6 +9,7 @@ import {
   LLMProvider,
   Platform,
   AnalysisResult,
+  FrameSpecs,
 } from '../lib/types';
 import { onPluginMessage, sendToPlugin } from '../lib/bridge';
 import { callLLM, extractJSON } from '../lib/llm';
@@ -19,6 +20,59 @@ import {
   withDesignContext,
 } from '../lib/prompts';
 import AnalysisResults from './AnalysisResults';
+
+function formatSpecsForPrompt(specs: FrameSpecs | null | undefined): string {
+  if (!specs) return '';
+  
+  let output = '';
+  
+  // Layout
+  if (specs.layoutMode) {
+    output += `\n📐 Layout: ${specs.layoutMode} | Primary: ${specs.primaryAxisSizing} | Counter: ${specs.counterAxisSizing}`;
+    output += `\n   Spacing: ${specs.itemSpacing ?? 'N/A'}px | Padding: ${specs.paddingTop}/${specs.paddingRight}/${specs.paddingBottom}/${specs.paddingLeft}`;
+  }
+  
+  // Colors
+  if (specs.fills.length > 0) {
+    const colors = specs.fills.map(f => f.color).filter(Boolean).join(', ');
+    if (colors) output += `\n🎨 Fill colors: ${colors}`;
+  }
+  
+  // Typography
+  if (specs.typography.length > 0) {
+    output += `\n📝 Typography:`;
+    specs.typography.slice(0, 5).forEach(t => {
+      output += `\n   "${t.text.substring(0, 40)}..." - ${t.fontFamily} ${t.fontSize}px weight:${t.fontWeight}`;
+    });
+  }
+  
+  // Component
+  if (specs.componentInfo?.isComponent) {
+    output += `\n🧩 Component: ${specs.componentInfo.componentName}`;
+    if (specs.componentInfo.variant) {
+      output += ` (${JSON.stringify(specs.componentInfo.variant)})`;
+    }
+  }
+  
+  // Design Tokens
+  if (Object.keys(specs.designTokens).length > 0) {
+    output += `\n🔗 Design Tokens: ${Object.keys(specs.designTokens).join(', ')}`;
+  }
+  
+  // Effects
+  if (specs.effects.length > 0) {
+    const effectTypes = [...new Set(specs.effects.map(e => e.type))].join(', ');
+    output += `\n✨ Effects: ${effectTypes}`;
+  }
+  
+  // Layer Hierarchy (abbreviated)
+  if (specs.layerHierarchy) {
+    const lines = specs.layerHierarchy.split('\n').slice(0, 15);
+    output += `\n📋 Layer Structure:\n${lines.join('\n')}`;
+  }
+  
+  return output;
+}
 
 interface Props {
   provider: LLMProvider;
@@ -126,6 +180,8 @@ export default function PageFeedback({ provider, apiKey }: Props) {
 
   const pendingRef = useRef(0);
   const imagesRef = useRef<ImagePayload[]>([]);
+  const specsRef = useRef<Record<string, any>>({});
+  const specsReadyRef = useRef<Set<string>>(new Set());
   const currentFramesRef = useRef<FrameData[]>([]);
   const analysisModeRef = useRef<AnalysisMode>('usability');
   const userGoalRef = useRef('');
@@ -152,6 +208,12 @@ export default function PageFeedback({ provider, apiKey }: Props) {
       } else if (msg.type === 'selection-changed') {
         if (msg.hasFrames) sendToPlugin({ type: 'get-selection' });
         else setFrames([]);
+      } else if (msg.type === 'frame-specs') {
+        if (msg.specs) {
+          specsRef.current[msg.frameId] = msg.specs;
+          specsReadyRef.current.add(msg.frameId);
+          checkAnalysisReady();
+        }
       } else if (msg.type === 'export-result') {
         imagesRef.current.push({
           frameId: msg.frameId,
@@ -159,72 +221,89 @@ export default function PageFeedback({ provider, apiKey }: Props) {
           imageBase64: msg.imageBase64,
         });
 
-        if (imagesRef.current.length >= pendingRef.current) {
-          // Sort to match original frame order
-          const images = [...imagesRef.current].sort((a, b) => {
-            const ai = currentFramesRef.current.findIndex(f => f.id === a.frameId);
-            const bi = currentFramesRef.current.findIndex(f => f.id === b.frameId);
-            return ai - bi;
-          });
-
-          const basePrompt = PROMPT_MAP[analysisModeRef.current];
-
-          try {
-            const image = images[0]; // Single frame analysis for now
-            
-            const frameData = currentFramesRef.current.find(f => f.id === image.frameId);
-            const width = frameData?.width ?? 375;
-            const platform = getPlatform(width);
-            
-            const designContext: DesignContext = {
-              userGoal: userGoalRef.current,
-              stage: designStageRef.current,
-              constraints: constraintsRef.current,
-              specificConcerns: concernsRef.current,
-              context: `Frame: ${image.frameName}`,
-            };
-            
-            const prompt = withDesignContext(basePrompt, {
-              ...designContext,
-              platform,
-              width,
-            });
-
-            setProgress({ current: 1, total: 1 });
-
-            const raw = await callLLM(
-              provider,
-              apiKey,
-              [{ data: image.imageBase64, mimeType: 'image/png' }],
-              prompt
-            );
-
-            const result = extractJSON(raw);
-            
-            // Validate it's a DesignReviewResult
-            if (isDesignReviewResult(result)) {
-              setCurrentResult({
-                result,
-                frameName: image.frameName,
-                platform,
-                width,
-              });
-              setError(null);
-            } else {
-              setError('Invalid response format from LLM. Expected Design Review format.');
-            }
-          } catch (err: any) {
-            setError(err.message || 'Analysis failed');
-          } finally {
-            setIsAnalyzing(false);
-          }
-        }
+        checkAnalysisReady();
       } else if (msg.type === 'error') {
         setError(msg.message);
         setIsAnalyzing(false);
       }
     });
   }, [provider, apiKey]);
+
+  function checkAnalysisReady() {
+    if (imagesRef.current.length < pendingRef.current) return;
+    
+    const frameId = currentFramesRef.current[0]?.id;
+    if (frameId && !specsReadyRef.current.has(frameId)) {
+      console.log('[Themis] Waiting for specs...');
+      return;
+    }
+
+    // All data ready - proceed with analysis
+    const images = [...imagesRef.current].sort((a, b) => {
+      const ai = currentFramesRef.current.findIndex(f => f.id === a.frameId);
+      const bi = currentFramesRef.current.findIndex(f => f.id === b.frameId);
+      return ai - bi;
+    });
+
+    const basePrompt = PROMPT_MAP[analysisModeRef.current];
+
+    try {
+      const image = images[0];
+      
+      const frameData = currentFramesRef.current.find(f => f.id === image.frameId);
+      const width = frameData?.width ?? 375;
+      const platform = getPlatform(width);
+      
+      const specs = specsRef.current[image.frameId];
+      const specsContext = formatSpecsForPrompt(specs);
+      
+      console.log('[Themis] Specs context:', specsContext);
+      
+      const designContext: DesignContext = {
+        userGoal: userGoalRef.current,
+        stage: designStageRef.current,
+        constraints: constraintsRef.current,
+        specificConcerns: concernsRef.current,
+        context: `Frame: ${image.frameName}\n${specsContext}`,
+      };
+      
+      const prompt = withDesignContext(basePrompt, {
+        ...designContext,
+        platform,
+        width,
+      });
+
+      setProgress({ current: 1, total: 1 });
+
+      callLLM(
+        provider,
+        apiKey,
+        [{ data: image.imageBase64, mimeType: 'image/png' }],
+        prompt
+      ).then(raw => {
+        const result = extractJSON(raw);
+        
+        if (isDesignReviewResult(result)) {
+          setCurrentResult({
+            result,
+            frameName: image.frameName,
+            platform,
+            width,
+          });
+          setError(null);
+        } else {
+          setError('Invalid response format from LLM. Expected Design Review format.');
+        }
+      }).catch(err => {
+        setError(err.message || 'Analysis failed');
+      }).finally(() => {
+        setIsAnalyzing(false);
+      });
+    } catch (err: any) {
+      setError(err.message || 'Analysis failed');
+      setIsAnalyzing(false);
+    }
+  }
 
   function handleAnalyze() {
     if (!apiKey) {
@@ -238,10 +317,13 @@ export default function PageFeedback({ provider, apiKey }: Props) {
     setCurrentResult(null);
     setError(null);
     imagesRef.current = [];
-    pendingRef.current = 1; // Single frame for now
+    specsRef.current = {};
+    specsReadyRef.current.clear();
+    pendingRef.current = 1;
     setProgress({ current: 0, total: 1 });
 
-    // Analyze first selected frame
+    // Get specs and export frame in parallel
+    sendToPlugin({ type: 'get-frame-specs', frameId: frames[0].id });
     sendToPlugin({ type: 'export-frame', frameId: frames[0].id });
   }
 
