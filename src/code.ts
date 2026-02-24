@@ -67,7 +67,13 @@ figma.ui.onmessage = async (msg) => {
   if (msg.type === 'get-selection') {
     const selection = figma.currentPage.selection;
     const frames = selection
-      .filter(n => n.type === 'FRAME' || n.type === 'COMPONENT' || n.type === 'INSTANCE')
+      .filter(n => 
+        n.type === 'FRAME' || 
+        n.type === 'COMPONENT' || 
+        n.type === 'INSTANCE' ||
+        n.type === 'SECTION' ||
+        n.type === 'GROUP'
+      )
       .map(n => ({
         id: n.id,
         name: n.name,
@@ -78,26 +84,166 @@ figma.ui.onmessage = async (msg) => {
     figma.ui.postMessage({ type: 'selection-result', frames, count: frames.length });
   }
 
-  // ── Export frame ─────────────────────────────────────────────────────────────
+  // ── Export with options ──────────────────────────────────────────────────────
+
+  if (msg.type === 'export-with-options') {
+    const { mode, scale = 2, frameIds, includeFigJam } = msg;
+    console.log('[Themis] export-with-options:', { mode, scale, frameIds, includeFigJam });
+
+    try {
+      let nodesToExport: SceneNode[] = [];
+      let exportName = 'export';
+
+      if (mode === 'selection') {
+        const selection = figma.currentPage.selection.filter(n => 
+          n.type === 'FRAME' || 
+          n.type === 'COMPONENT' || 
+          n.type === 'INSTANCE' ||
+          n.type === 'SECTION' ||
+          n.type === 'GROUP'
+        );
+        nodesToExport = selection;
+        exportName = selection.length === 1 ? selection[0].name : 'selection';
+      } else if (mode === 'visible-area') {
+        // Export the visible bounding box of selected frames plus surrounding content
+        // This captures FigJam arrows pasted into the canvas
+        const selection = figma.currentPage.selection.filter(n => 
+          n.type === 'FRAME' || 
+          n.type === 'COMPONENT' || 
+          n.type === 'INSTANCE' ||
+          n.type === 'SECTION' ||
+          n.type === 'GROUP'
+        );
+        if (selection.length === 0) {
+          figma.ui.postMessage({ type: 'error', message: 'No frames selected' });
+          return;
+        }
+        
+        // Calculate bounding box of all selected nodes
+        let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+        for (const node of selection) {
+          const bounds = 'absoluteBoundingBox' in node ? node.absoluteBoundingBox : null;
+          if (bounds) {
+            minX = Math.min(minX, bounds.x);
+            minY = Math.min(minY, bounds.y);
+            maxX = Math.max(maxX, bounds.x + bounds.width);
+            maxY = Math.max(maxY, bounds.y + bounds.height);
+          }
+        }
+        
+        if (minX === Infinity) {
+          figma.ui.postMessage({ type: 'error', message: 'Cannot calculate bounds' });
+          return;
+        }
+
+        // Store original viewport
+        const originalViewport = { x: figma.viewport.x, y: figma.viewport.y, zoom: figma.viewport.zoom };
+        
+        // Zoom to fit selection - scroll to the bounds
+        const padding = 50;
+        figma.viewport.scrollAndZoomIntoView(selection);
+        
+        // Wait for viewport to update
+        await new Promise(resolve => setTimeout(resolve, 100));
+        
+        const exportWidth = (maxX - minX + padding * 2);
+        const exportHeight = (maxY - minY + padding * 2);
+        
+        try {
+          const imageBytes = await figma.currentPage.exportAsync({
+            format: 'PNG',
+            constraint: { type: 'SCALE', value: actualScale },
+          });
+          
+          const base64 = uint8ToBase64(imageBytes);
+          
+          figma.ui.postMessage({
+            type: 'export-result',
+            frameId: selection[0].id,
+            frameName: 'visible-area',
+            imageBase64: base64,
+            width: (maxX - minX + padding * 2) * actualScale,
+            height: (maxY - minY + padding * 2) * actualScale,
+          });
+        } finally {
+          // Restore original viewport
+          figma.viewport.x = originalViewport.x;
+          figma.viewport.y = originalViewport.y;
+          figma.viewport.zoom = originalViewport.zoom;
+        }
+        return;
+      } else if (mode === 'specific-frames' && frameIds?.length > 0) {
+        nodesToExport = frameIds
+          .map(id => figma.getNodeById(id))
+          .filter((n): n is SceneNode => n !== null);
+        exportName = nodesToExport.length === 1 ? nodesToExport[0].name : 'frames';
+      }
+
+      if (nodesToExport.length === 0) {
+        figma.ui.postMessage({ type: 'error', message: 'No valid frames to export' });
+        return;
+      }
+
+      const MAX_DIMENSION = 8000;
+      const nodeWidth = (nodesToExport[0] as FrameNode).width;
+      const nodeHeight = (nodesToExport[0] as FrameNode).height;
+      
+      // Auto-reduce scale if image would exceed max dimension
+      let actualScale = scale;
+      if (nodeWidth * scale > MAX_DIMENSION || nodeHeight * scale > MAX_DIMENSION) {
+        actualScale = Math.min(
+          scale,
+          Math.floor(MAX_DIMENSION / Math.max(nodeWidth, nodeHeight))
+        ) as 1 | 2 | 3 | 4;
+        if (actualScale < 1) actualScale = 1;
+        console.log(`[Themis] Auto-reduced scale from ${scale}x to ${actualScale}x to fit ${MAX_DIMENSION}px limit`);
+      }
+
+      // Export with high quality scale
+      const imageBytes = await (nodesToExport[0] as ExportMixin).exportAsync({
+        format: 'PNG',
+        constraint: { type: 'SCALE', value: actualScale },
+      });
+      
+      const base64 = uint8ToBase64(imageBytes);
+      
+      figma.ui.postMessage({
+        type: 'export-result',
+        frameId: nodesToExport[0].id,
+        frameName: exportName,
+        imageBase64: base64,
+        width: (nodesToExport[0] as FrameNode).width * scale,
+        height: (nodesToExport[0] as FrameNode).height * scale,
+      });
+
+      // Cleanup if we created temp nodes
+      if (mode === 'visible-area') {
+        // Remove temporary export frames
+        const tempFrames = figma.currentPage.children.filter(c => c.name.startsWith('Themis'));
+        for (const f of tempFrames) {
+          f.remove();
+        }
+      }
+    } catch (error: any) {
+      console.log('[Themis] export error:', error);
+      figma.ui.postMessage({ type: 'error', message: `Export failed: ${error.message}` });
+    }
+  }
+
+  // ── Legacy export-frame handler (backwards compatibility) ───────────────────
 
   if (msg.type === 'export-frame') {
-    console.log('[Themis] export-frame received, frameId:', msg.frameId);
     const node = figma.getNodeById(msg.frameId);
     if (!node) {
-      console.log('[Themis] node not found for id:', msg.frameId);
       figma.ui.postMessage({ type: 'error', message: 'Frame not found' });
       return;
     }
-    console.log('[Themis] node found:', node.type, node.name);
-    console.log('[Themis] has exportAsync?', typeof (node as any).exportAsync);
     try {
       const imageBytes = await (node as ExportMixin).exportAsync({
         format: 'PNG',
-        constraint: { type: 'SCALE', value: 1 },
+        constraint: { type: 'SCALE', value: 2 },
       });
-      console.log('[Themis] exportAsync done, bytes length:', imageBytes.length);
       const base64 = uint8ToBase64(imageBytes);
-      console.log('[Themis] base64 encode done, length:', base64.length);
       figma.ui.postMessage({
         type: 'export-result',
         frameId: msg.frameId,
@@ -105,7 +251,6 @@ figma.ui.onmessage = async (msg) => {
         imageBase64: base64,
       });
     } catch (error: any) {
-      console.log('[Themis] export error:', error);
       figma.ui.postMessage({ type: 'error', message: `Export failed: ${error.message}` });
     }
   }
@@ -114,15 +259,16 @@ figma.ui.onmessage = async (msg) => {
 
   if (msg.type === 'get-all-frames') {
     const frames = figma.currentPage.children
-      .filter(n => n.type === 'FRAME')
+      .filter(n => n.type === 'FRAME' || n.type === 'SECTION' || n.type === 'GROUP')
       .map(n => {
         const frame = n as FrameNode;
         return {
           id: frame.id,
           name: frame.name,
+          type: n.type,
           width: frame.width,
           height: frame.height,
-          hasConnections: frame.reactions.some(r => r.action?.type === 'NODE'),
+          hasConnections: frame.reactions ? frame.reactions.some(r => r.action?.type === 'NODE') : false,
         };
       });
     figma.ui.postMessage({ type: 'all-frames', frames });
@@ -170,7 +316,7 @@ figma.ui.onmessage = async (msg) => {
 // Notify UI when selection changes
 figma.on('selectionchange', () => {
   const frames = figma.currentPage.selection.filter(
-    n => n.type === 'FRAME' || n.type === 'COMPONENT' || n.type === 'INSTANCE'
+    n => n.type === 'FRAME' || n.type === 'COMPONENT' || n.type === 'INSTANCE' || n.type === 'SECTION' || n.type === 'GROUP'
   );
   figma.ui.postMessage({
     type: 'selection-changed',

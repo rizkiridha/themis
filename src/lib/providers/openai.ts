@@ -32,5 +32,10 @@ export async function callOpenAI(
   }
 
   const data = await response.json();
-  return data.choices?.[0]?.message?.content || '';
+  console.log('[Themis] OpenAI response:', JSON.stringify(data).substring(0, 200));
+  const text = data.choices?.[0]?.message?.content;
+  if (!text) {
+    throw new Error(`Empty response from OpenAI: ${JSON.stringify(data).substring(0, 200)}`);
+  }
+  return text;
 }

@@ -4,6 +4,15 @@ export type AnalysisMode = 'usability' | 'craft' | 'quick' | 'inclusive';
 
 export type Platform = 'Mobile' | 'Tablet' | 'Desktop';
 
+export type ExportMode = 'selection' | 'visible-area' | 'specific-frames';
+
+export interface ExportOptions {
+  mode: ExportMode;
+  scale: 1 | 2 | 3 | 4;
+  frameIds?: string[];
+  includeFigJam?: boolean;
+}
+
 export interface DesignContext {
   userGoal?: string;
   stage?: 'wireframe' | 'beta' | 'production';

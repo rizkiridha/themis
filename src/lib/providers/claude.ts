@@ -42,5 +42,9 @@ export async function callClaude(
   }
 
   const data = await response.json();
-  return data.content?.[0]?.text || '';
+  console.log('[Themis] Claude response:', JSON.stringify(data).substring(0, 200));
+  if (!data.content?.[0]?.text) {
+    throw new Error(`Empty response from Claude: ${JSON.stringify(data).substring(0, 200)}`);
+  }
+  return data.content[0].text;
 }

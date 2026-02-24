@@ -27,6 +27,8 @@ export default function E2EFlow({ provider, apiKey }: Props) {
   const [taskDescription, setTaskDescription] = useState('');
   const [allFrames, setAllFrames] = useState<FrameData[]>([]);
   const [startFrameId, setStartFrameId] = useState('');
+  const [exportMode, setExportMode] = useState<'selection' | 'visible-area'>('selection');
+  const [exportScale, setExportScale] = useState<1 | 2 | 3 | 4>(2);
   const [isRunning, setIsRunning] = useState(false);
   const [isDiscovering, setIsDiscovering] = useState(false);
   const [steps, setSteps] = useState<E2EStep[]>([]);
@@ -69,7 +71,12 @@ export default function E2EFlow({ provider, apiKey }: Props) {
   function exportFrame(frameId: string): Promise<{ frameId: string; frameName: string; imageBase64: string }> {
     return new Promise(resolve => {
       resolveExportRef.current = resolve;
-      sendToPlugin({ type: 'export-frame', frameId });
+      sendToPlugin({ 
+        type: 'export-with-options', 
+        mode: exportMode, 
+        scale: exportScale,
+        frameIds: [frameId]
+      });
     });
   }
 
@@ -108,7 +115,7 @@ export default function E2EFlow({ provider, apiKey }: Props) {
     setDiscoveredTasks([]);
   }
 
-  async function runAgent() {
+  async function runAnalysis() {
     if (!apiKey) { setError(`No API key set for ${provider}. Go to Settings.`); return; }
     if (!taskDescription.trim()) { setError('Enter a task description first.'); return; }
     if (!startFrameId) { setError('Select a starting frame.'); return; }
@@ -116,82 +123,57 @@ export default function E2EFlow({ provider, apiKey }: Props) {
     setIsRunning(true);
     setSteps([]);
     setError(null);
-    agentActiveRef.current = true;
-    currentFrameIdRef.current = startFrameId;
-    stepCountRef.current = 0;
-
-    const MAX_STEPS = 10;
 
     try {
-      while (agentActiveRef.current && stepCountRef.current < MAX_STEPS) {
-        const frameId = currentFrameIdRef.current;
-        stepCountRef.current += 1;
-        const stepNum = stepCountRef.current;
+      // Export the selected frame/section as image
+      const exported = await exportFrame(startFrameId);
+      
+      // Analyze the exported image with the task context
+      const prompt = `Analyze this Figma design for task: "${taskDescription}"
 
-        const exported = await exportFrame(frameId);
-        const elements = await getInteractiveElements(frameId);
+Respond with ONLY valid JSON, no other text:
+{"findings":[{"issue":"problem","location":"where","severity":"critical/major/minor","recommendation":"fix"}],"score":0-100,"summary":"2 sentences max"}`;
 
-        const prompt =
-          elements.length > 0
-            ? E2E_NAVIGATE_PROMPT(taskDescription, exported.frameName, elements)
-            : E2E_NO_ELEMENTS_PROMPT(taskDescription, exported.frameName);
+      const raw = await callLLM(provider, apiKey, [{ data: exported.imageBase64, mimeType: 'image/png' }], prompt);
+      console.log('[Themis] E2E LLM raw response:', raw.substring(0, 500));
+      const result = extractJSON(raw);
+      console.log('[Themis] E2E parsed result:', JSON.stringify(result));
 
-        const raw = await callLLM(provider, apiKey, [{ data: exported.imageBase64, mimeType: 'image/png' }], prompt);
-        const decision = extractJSON(raw);
+      // Validate and normalize the response
+      const findings = Array.isArray(result?.findings) 
+        ? result.findings.filter((f: any) => f?.issue && f?.severity)
+        : [];
+      
+      const step: E2EStep = {
+        stepNumber: 1,
+        frameId: startFrameId,
+        frameName: exported.frameName,
+        agentReasoning: result?.summary || 'No summary provided',
+        elementClicked: null,
+        findings: findings,
+        isComplete: true,
+        isStuck: false,
+      };
 
-        const step: E2EStep = {
-          stepNumber: stepNum,
-          frameId,
-          frameName: exported.frameName,
-          agentReasoning: decision.reasoning || '',
-          elementClicked: decision.elementToClick || null,
-          findings: decision.findings || [],
-          isComplete: !!decision.isComplete,
-          isStuck: !!decision.isStuck,
-        };
-
-        setSteps(prev => [...prev, step]);
-
-        if (step.isComplete || step.isStuck) break;
-
-        if (decision.elementToClick) {
-          const matched = elements.find(
-            e => e.name.toLowerCase() === decision.elementToClick.toLowerCase()
-          ) ?? elements.find(
-            e => e.name.toLowerCase().includes(decision.elementToClick.toLowerCase()) ||
-                 decision.elementToClick.toLowerCase().includes(e.name.toLowerCase())
-          );
-
-          if (matched && matched.destinationIds[0]) {
-            currentFrameIdRef.current = matched.destinationIds[0];
-          } else {
-            setSteps(prev => [
-              ...prev.slice(0, -1),
-              { ...step, isStuck: true, agentReasoning: `${step.agentReasoning} (Element "${decision.elementToClick}" not found in prototype connections)` },
-            ]);
-            break;
-          }
-        } else {
-          break;
-        }
-      }
+      setSteps([step]);
     } catch (err: any) {
       setError(err.message || 'Analysis failed');
     } finally {
-      agentActiveRef.current = false;
       setIsRunning(false);
     }
-  }
-
-  function handleStop() {
-    agentActiveRef.current = false;
-    setIsRunning(false);
   }
 
   const totalFindings = steps.reduce((acc, s) => acc + s.findings.length, 0);
 
   return (
     <div className="flex flex-col h-full">
+      {/* Banner */}
+      <div className="bg-amber-50 border-b border-amber-200 px-4 py-2">
+        <p className="text-[10px] text-amber-700 text-center">
+          ⚠️ This feature is not ready at the moment. Please use Page Feedback instead.
+        </p>
+      </div>
+      
       {/* Config section */}
       <div className="p-4 border-b border-gray-100 space-y-3">
         {/* Mode toggle */}
@@ -266,32 +248,77 @@ export default function E2EFlow({ provider, apiKey }: Props) {
             {allFrames.length === 0 && <option value="">No frames found</option>}
             {allFrames.map(f => (
               <option key={f.id} value={f.id}>
-                {f.name}{f.hasConnections ? '' : ' (no connections)'}
+                [{f.type}] {f.name}{f.hasConnections ? '' : ' (no connections)'}
               </option>
             ))}
           </select>
+        </div>
+
+        {/* Export Area */}
+        <div>
+          <label className="block text-[10px] font-semibold text-gray-400 uppercase tracking-wide mb-1">
+            Export Area
+          </label>
+          <div className="grid grid-cols-2 gap-2">
+            <button
+              onClick={() => setExportMode('selection')}
+              disabled={isRunning}
+              className={`py-2 px-2 rounded-md border text-xs font-medium transition-all disabled:opacity-40 ${
+                exportMode === 'selection'
+                  ? 'border-gray-900 bg-gray-900 text-white'
+                  : 'border-gray-200 bg-white text-gray-600 hover:border-gray-300'
+              }`}
+            >
+              Selection
+            </button>
+            <button
+              onClick={() => setExportMode('visible-area')}
+              disabled={isRunning}
+              className={`py-2 px-2 rounded-md border text-xs font-medium transition-all disabled:opacity-40 ${
+                exportMode === 'visible-area'
+                  ? 'border-gray-900 bg-gray-900 text-white'
+                  : 'border-gray-200 bg-white text-gray-600 hover:border-gray-300'
+              }`}
+            >
+              With Arrows
+            </button>
+          </div>
+        </div>
+
+        {/* Export Quality */}
+        <div>
+          <label className="block text-[10px] font-semibold text-gray-400 uppercase tracking-wide mb-1">
+            Quality: {exportScale}x
+          </label>
+          <div className="grid grid-cols-4 gap-1">
+            {([1, 2, 3, 4] as const).map(scale => (
+              <button
+                key={scale}
+                onClick={() => setExportScale(scale)}
+                disabled={isRunning}
+                className={`py-1.5 rounded-md border text-xs font-medium transition-all disabled:opacity-40 ${
+                  exportScale === scale
+                    ? 'border-gray-900 bg-gray-900 text-white'
+                    : 'border-gray-200 bg-white text-gray-600 hover:border-gray-300'
+                }`}
+              >
+                {scale}x
+              </button>
+            ))}
+          </div>
         </div>
 
         {error && (
           <div className="text-xs text-red-600 bg-red-50 rounded-md px-3 py-2">{error}</div>
         )}
 
-        {isRunning ? (
-          <button
-            onClick={handleStop}
-            className="w-full h-9 rounded-md border border-red-200 text-red-600 text-xs font-semibold hover:bg-red-50 transition-colors"
-          >
-            Stop
-          </button>
-        ) : (
-          <button
-            onClick={runAgent}
-            disabled={allFrames.length === 0}
-            className="w-full h-9 rounded-md bg-gray-900 text-white text-xs font-semibold hover:bg-gray-700 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
-          >
-            Start Analysis
-          </button>
-        )}
+        <button
+          onClick={runAnalysis}
+          disabled={allFrames.length === 0 || isRunning}
+          className="w-full h-9 rounded-md bg-gray-900 text-white text-xs font-semibold hover:bg-gray-700 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+        >
+          {isRunning ? 'Analyzing...' : 'Start Analysis'}
+        </button>
       </div>
 
       {/* Journey steps */}

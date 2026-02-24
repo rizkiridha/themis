@@ -1,22 +1,18 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
-  AnalysisMode,
   DesignContext,
   DesignReviewResult,
   FrameData,
-  FrameResult,
   ImagePayload,
   LLMProvider,
   Platform,
-  AnalysisResult,
   FrameSpecs,
+  AnalysisResult,
 } from '../lib/types';
 import { onPluginMessage, sendToPlugin } from '../lib/bridge';
 import { callLLM, extractJSON } from '../lib/llm';
 import {
   DESIGN_REVIEW_PROMPT,
-  QUICK_REVIEW_PROMPT,
-  INCLUSIVE_DESIGN_PROMPT,
   withDesignContext,
 } from '../lib/prompts';
 import AnalysisResults from './AnalysisResults';
@@ -85,36 +81,6 @@ const PLATFORM_CONFIG: Record<Platform, string> = {
   Desktop: 'bg-gray-100 text-gray-500',
 };
 
-const MODE_OPTIONS: { value: AnalysisMode; label: string; description: string }[] = [
-  { 
-    value: 'usability', 
-    label: 'Usability',
-    description: 'Full design review with structural, cognitive, and behavioral analysis'
-  },
-  { 
-    value: 'craft', 
-    label: 'Craft',
-    description: 'Quick structural focus for visual and interaction quality'
-  },
-  { 
-    value: 'quick', 
-    label: 'Quick',
-    description: 'Fast review — 3-5 highest impact findings only'
-  },
-  { 
-    value: 'inclusive', 
-    label: 'Inclusive',
-    description: 'Accessibility and inclusive design review'
-  },
-];
-
-const PROMPT_MAP: Record<AnalysisMode, string> = {
-  usability: DESIGN_REVIEW_PROMPT,
-  craft: DESIGN_REVIEW_PROMPT,
-  quick: QUICK_REVIEW_PROMPT,
-  inclusive: INCLUSIVE_DESIGN_PROMPT,
-};
-
 const USER_GOAL_PLACEHOLDER = `What is the user trying to accomplish on this screen?
 
 Examples:
@@ -145,7 +111,6 @@ export default function PageFeedback({ provider, apiKey }: Props) {
   } | null>(null);
   const [progress, setProgress] = useState({ current: 0, total: 0 });
   const [error, setError] = useState<string | null>(null);
-  const [analysisMode, setAnalysisMode] = useState<AnalysisMode>('usability');
   const [userGoal, setUserGoal] = useState('');
   const [designStage, setDesignStage] = useState<'wireframe' | 'beta' | 'production' | ''>('');
   const [constraints, setConstraints] = useState('');
@@ -183,13 +148,11 @@ export default function PageFeedback({ provider, apiKey }: Props) {
   const specsRef = useRef<Record<string, any>>({});
   const specsReadyRef = useRef<Set<string>>(new Set());
   const currentFramesRef = useRef<FrameData[]>([]);
-  const analysisModeRef = useRef<AnalysisMode>('usability');
   const userGoalRef = useRef('');
   const designStageRef = useRef<DesignContext['stage']>(undefined);
   const constraintsRef = useRef<string[]>([]);
   const concernsRef = useRef<string[]>([]);
 
-  useEffect(() => { analysisModeRef.current = analysisMode; }, [analysisMode]);
   useEffect(() => { userGoalRef.current = userGoal; }, [userGoal]);
   useEffect(() => { designStageRef.current = designStage || undefined; }, [designStage]);
   useEffect(() => { 
@@ -245,7 +208,7 @@ export default function PageFeedback({ provider, apiKey }: Props) {
       return ai - bi;
     });
 
-    const basePrompt = PROMPT_MAP[analysisModeRef.current];
+    const basePrompt = DESIGN_REVIEW_PROMPT;
 
     try {
       const image = images[0];
@@ -322,9 +285,9 @@ export default function PageFeedback({ provider, apiKey }: Props) {
     pendingRef.current = 1;
     setProgress({ current: 0, total: 1 });
 
-    // Get specs and export frame in parallel
-    sendToPlugin({ type: 'get-frame-specs', frameId: frames[0].id });
-    sendToPlugin({ type: 'export-frame', frameId: frames[0].id });
+    const frameId = frames[0].id;
+    sendToPlugin({ type: 'get-frame-specs', frameId });
+    sendToPlugin({ type: 'export-frame', frameId });
   }
 
   function handleBack() {
@@ -334,8 +297,6 @@ export default function PageFeedback({ provider, apiKey }: Props) {
     // Refresh selection
     sendToPlugin({ type: 'get-selection' });
   }
-
-  const currentMode = MODE_OPTIONS.find(m => m.value === analysisMode);
 
   // Show results view if we have a result
   if (currentResult) {
@@ -394,31 +355,15 @@ export default function PageFeedback({ provider, apiKey }: Props) {
             })}
           </div>
         )}
-
-        {/* Mode selector */}
-        <div className="space-y-1.5">
-          <label className="text-[10px] font-semibold text-gray-500 uppercase tracking-wide">
-            Analysis Mode
-          </label>
-          <div className="grid grid-cols-2 gap-2">
-            {MODE_OPTIONS.map(opt => (
-              <button
-                key={opt.value}
-                onClick={() => setAnalysisMode(opt.value)}
-                disabled={isAnalyzing}
-                className={`p-3 rounded-lg border text-left transition-all disabled:opacity-40 disabled:cursor-not-allowed ${
-                  analysisMode === opt.value
-                    ? 'border-gray-900 bg-gray-900 text-white'
-                    : 'border-gray-200 bg-white text-gray-700 hover:border-gray-300'
-                }`}
-              >
-                <div className="text-xs font-semibold mb-0.5">{opt.label}</div>
-                <div className={`text-[10px] ${analysisMode === opt.value ? 'text-gray-300' : 'text-gray-400'}`}>
-                  {opt.description}
-                </div>
-              </button>
-            ))}
+        
+        {/* How analysis works */}
+        <div className="bg-blue-50 rounded-lg p-3 border border-blue-100">
+          <div className="text-[10px] font-semibold text-blue-700 uppercase tracking-wide mb-1">
+            How It Works
           </div>
+          <p className="text-[10px] text-blue-600 leading-relaxed">
+            Analyzes your frame using 18 UX heuristics across 3 layers: structural clarity, cognitive efficiency, and behavioral confidence. Powered by vision AI.
+          </p>
         </div>
 
         {/* User Goal Input */}

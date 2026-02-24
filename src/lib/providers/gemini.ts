@@ -10,7 +10,7 @@ export async function callGemini(
   }
   parts.push({ text: prompt });
 
-  const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=${apiKey}`;
+  const url = `https://generativelanguage.googleapis.com/v1/models/gemini-2.5-flash:generateContent?key=${apiKey}`;
 
   const response = await fetch(url, {
     method: 'POST',
@@ -27,5 +27,10 @@ export async function callGemini(
   }
 
   const data = await response.json();
-  return data.candidates?.[0]?.content?.parts?.[0]?.text || '';
+  console.log('[Themis] Gemini response:', JSON.stringify(data).substring(0, 200));
+  const text = data.candidates?.[0]?.content?.parts?.[0]?.text;
+  if (!text) {
+    throw new Error(`Empty response from Gemini: ${JSON.stringify(data).substring(0, 200)}`);
+  }
+  return text;
 }
