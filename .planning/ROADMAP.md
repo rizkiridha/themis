@@ -126,31 +126,31 @@
 ---
 
 ## Phase 4: Output & Reporting
-**Objective**: Flexible export options for team collaboration
+**Objective**: Flexible export options for team collaboration (PDF export and History management)
 
 ### 4.1 Report Generation
-- [ ] Export as PDF report
-- [ ] Export as Markdown
-- [ ] Export as JSON (for integrations)
-- [ ] Include visual snapshots in reports
+- [x] Export as PDF report (04-01)
+- [ ] Export as Markdown (deferred)
+- [ ] Export as JSON (deferred)
+- [x] Include visual snapshots in reports (PDF with screenshots)
 
 ### 4.2 Results Management
-- [ ] Save analysis history locally
-- [ ] Tag and categorize past reviews
-- [ ] Compare historical analyses
-- [ ] Export/import functionality
+- [x] Save analysis history locally (04-02)
+- [x] Tag and categorize past reviews (04-02)
+- [ ] Compare historical analyses (deferred)
+- [ ] Export/import functionality (deferred)
 
 ### 4.3 Sharing & Collaboration
-- [ ] Generate shareable links (optional cloud storage)
-- [ ] Share findings with team members
-- [ ] Embed results in design files (as comments)
+- [ ] Generate shareable links (deferred)
+- [ ] Share findings with team members (deferred)
+- [ ] Embed results in design files (as comments) (deferred)
 
 ### 4.4 Integration Ecosystem
-- [ ] Webhook notifications
-- [ ] Figma comments integration
-- [ ] API for CI/CD pipelines (optional enterprise)
+- [ ] Webhook notifications (deferred)
+- [ ] Figma comments integration (deferred)
+- [ ] API for CI/CD pipelines (optional enterprise) (deferred)
 
-**Deliverable**: Professional reporting and collaboration features
+**Deliverable**: Professional reporting with PDF export and history management
 
 ---
 
@@ -277,9 +277,9 @@
 - [ ] Design system compliance (deferred)
 
 ### Phase 4
-- [ ] PDF/JSON export works
-- [ ] History saves correctly
-- [ ] Share functionality works
+- [x] PDF export implemented (04-01-PLAN.md)
+- [x] History management implemented (04-02-PLAN.md)
+- [ ] Share functionality works (deferred)
 
 ### Phase 5
 - [ ] Few-shot prompting improves accuracy
