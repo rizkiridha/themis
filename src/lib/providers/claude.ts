@@ -43,8 +43,16 @@ export async function callClaude(
 
   const data = await response.json();
   console.log('[Themis] Claude response:', JSON.stringify(data).substring(0, 200));
-  if (!data.content?.[0]?.text) {
+
+  const textBlocks = Array.isArray(data.content)
+    ? data.content
+        .filter((c: any) => c && c.type === 'text' && typeof c.text === 'string')
+        .map((c: any) => c.text)
+    : [];
+
+  const combinedText = textBlocks.join('\n').trim();
+  if (!combinedText) {
     throw new Error(`Empty response from Claude: ${JSON.stringify(data).substring(0, 200)}`);
   }
-  return data.content[0].text;
+  return combinedText;
 }

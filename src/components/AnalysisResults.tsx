@@ -85,15 +85,16 @@ export default function AnalysisResults({
         <div className="flex items-center gap-1.5">
           <button
             onClick={handleCopyMd}
-            className="h-6 px-2 rounded text-[10px] font-medium bg-gray-100 text-gray-500 hover:bg-gray-200 transition-colors"
+            className="h-6 px-2.5 rounded text-[11px] font-medium bg-gray-100 text-gray-500 hover:bg-gray-200 active:bg-gray-300 transition-colors"
           >
-            {copied ? '✓' : 'Copy'}
+            {copied ? '✓ Copied' : 'Copy MD'}
           </button>
           <button
             onClick={handleDownloadJSON}
-            className="h-6 px-2 rounded text-[10px] font-medium bg-gray-100 text-gray-500 hover:bg-gray-200 transition-colors"
+            title="Download as JSON"
+            className="h-6 px-2.5 rounded text-[11px] font-medium bg-gray-100 text-gray-500 hover:bg-gray-200 active:bg-gray-300 transition-colors"
           >
-            ↓
+            ↓ JSON
           </button>
         </div>
       </div>
@@ -113,26 +114,33 @@ export default function AnalysisResults({
           </div>
 
           {/* Meta info */}
-          <div className="flex items-center gap-2 text-[10px] text-gray-400 mb-3">
+          <div className="flex items-center gap-2 text-[11px] text-gray-400 mb-3">
             <span>{platform}</span>
             <span>·</span>
-            <span>{width}px</span>
+            <span>{width}px wide</span>
           </div>
 
-          {/* Overall Assessment - Collapsible */}
-          <div className="bg-gray-50 rounded-lg p-2.5">
-            <p className="text-xs text-gray-600 leading-relaxed">
-              {results.overallAssessment}
-            </p>
-          </div>
+          {/* Overall Assessment */}
+          <p className="text-[12px] text-gray-600 leading-relaxed">
+            {results.overallAssessment}
+          </p>
         </div>
 
-        {/* Layer Summary - Compact Pills */}
-        <div className="px-3 py-2 border-b border-gray-100 flex items-center gap-2">
-          <span className="text-[10px] font-medium text-gray-400 shrink-0">Findings:</span>
+        {/* Layer filter pills */}
+        <div className="px-3 py-2 border-b border-gray-100 flex items-center gap-1.5 flex-wrap">
+          <button
+            onClick={() => setActiveLayer('all')}
+            className={`px-2 py-1 rounded text-[11px] font-medium transition-colors ${
+              activeLayer === 'all'
+                ? 'bg-gray-800 text-white'
+                : 'bg-gray-100 text-gray-500 hover:bg-gray-200'
+            }`}
+          >
+            All ({layerStats.total})
+          </button>
           <button
             onClick={() => setActiveLayer('structural')}
-            className={`px-2 py-1 rounded text-[10px] font-medium transition-colors ${
+            className={`px-2 py-1 rounded text-[11px] font-medium transition-colors ${
               activeLayer === 'structural'
                 ? 'bg-blue-100 text-blue-700'
                 : 'bg-gray-100 text-gray-500 hover:bg-gray-200'
@@ -142,7 +150,7 @@ export default function AnalysisResults({
           </button>
           <button
             onClick={() => setActiveLayer('cognitive')}
-            className={`px-2 py-1 rounded text-[10px] font-medium transition-colors ${
+            className={`px-2 py-1 rounded text-[11px] font-medium transition-colors ${
               activeLayer === 'cognitive'
                 ? 'bg-violet-100 text-violet-700'
                 : 'bg-gray-100 text-gray-500 hover:bg-gray-200'
@@ -152,7 +160,7 @@ export default function AnalysisResults({
           </button>
           <button
             onClick={() => setActiveLayer('behavioral')}
-            className={`px-2 py-1 rounded text-[10px] font-medium transition-colors ${
+            className={`px-2 py-1 rounded text-[11px] font-medium transition-colors ${
               activeLayer === 'behavioral'
                 ? 'bg-emerald-100 text-emerald-700'
                 : 'bg-gray-100 text-gray-500 hover:bg-gray-200'
@@ -176,13 +184,10 @@ export default function AnalysisResults({
         </div>
 
         {/* Disclaimer Footer */}
-        <div className="px-3 py-3 border-t border-gray-100 bg-gray-50">
-          <div className="bg-amber-50 border border-amber-100 rounded-lg px-3 py-2">
-            <p className="text-[10px] text-amber-700 leading-tight">
-              <span className="font-medium">AI-Generated:</span> Results may contain inaccuracies. 
-              Always use your design judgment.
-            </p>
-          </div>
+        <div className="px-3 py-3 border-t border-gray-100">
+          <p className="text-[10px] text-gray-400 leading-snug">
+            AI-generated analysis. Use your design judgment to validate findings.
+          </p>
         </div>
       </div>
     </div>

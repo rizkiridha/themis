@@ -14,19 +14,19 @@ export default function FindingCard({ finding }: Props) {
     return (
       <div className="rounded-lg border border-gray-100 bg-white p-3">
         <div className="flex items-start justify-between gap-2 mb-2">
-          <span className="text-xs font-medium text-gray-700">
+          <span className="text-[12px] font-semibold text-gray-800">
             {finding.principle}
           </span>
-          <span className="text-[9px] font-medium px-1.5 py-0.5 rounded bg-gray-100 text-gray-500">
+          <span className="text-[9px] font-medium px-1.5 py-0.5 rounded bg-gray-100 text-gray-500 shrink-0">
             {finding.severity}/5
           </span>
         </div>
-        <p className="text-xs text-gray-600 mb-2">
+        <p className="text-[12px] text-gray-600 leading-relaxed mb-3">
           {finding.issue}
         </p>
-        <div className="bg-gray-50 rounded p-2">
-          <p className="text-[10px] font-medium text-gray-500 mb-1">Fix</p>
-          <p className="text-xs text-gray-700">
+        <div className="border-t border-gray-100 pt-2.5">
+          <p className="text-[10px] font-semibold text-gray-400 uppercase tracking-widest mb-1">Fix</p>
+          <p className="text-[12px] text-gray-700 leading-relaxed">
             {finding.recommendation}
           </p>
         </div>
@@ -46,34 +46,34 @@ export default function FindingCard({ finding }: Props) {
   return (
     <div className="rounded-lg border border-gray-100 bg-white p-3">
       <div className="flex items-start justify-between gap-2 mb-2">
-        <span className="text-xs font-medium text-gray-800 flex-1 truncate">
+        <span className="text-[12px] font-semibold text-gray-800 flex-1 leading-snug">
           {finding.location}
         </span>
         {findingLayer && (
-          <span className={`text-[9px] font-medium px-1.5 py-0.5 rounded border ${layerColor}`}>
+          <span className={`shrink-0 text-[9px] font-medium px-1.5 py-0.5 rounded border ${layerColor}`}>
             {findingLayer}
           </span>
         )}
       </div>
 
-      <p className="text-xs text-gray-600 mb-2">
+      <p className="text-[12px] text-gray-600 leading-relaxed mb-2">
         {finding.observation}
       </p>
 
-      <p className="text-xs text-gray-500 mb-2">
-        <span className="font-medium">Why:</span> {finding.whyItMatters}
+      <p className="text-[11px] text-gray-500 leading-relaxed mb-3">
+        <span className="font-medium text-gray-600">Why it matters: </span>{finding.whyItMatters}
       </p>
 
-      <div className="bg-gray-50 rounded p-2">
-        <p className="text-[10px] font-medium text-gray-500 mb-1">Refinement</p>
-        <p className="text-xs text-gray-700">
+      <div className="border-t border-gray-100 pt-2.5">
+        <p className="text-[10px] font-semibold text-gray-400 uppercase tracking-widest mb-1">Refinement</p>
+        <p className="text-[12px] text-gray-700 leading-relaxed">
           {finding.refinement}
         </p>
       </div>
 
       {finding.principleReference && (
-        <p className="text-[9px] text-gray-400 mt-1.5 italic">
-          Related: {finding.principleReference}
+        <p className="text-[10px] text-gray-400 mt-2 italic">
+          {finding.principleReference}
         </p>
       )}
     </div>

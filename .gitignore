@@ -37,6 +37,11 @@ Thumbs.db
 
 # Test files
 *.test.js.snap
+tests/auth/figma-state.json
+tests/results/
+tests/report/
+tests/screenshots/
+.playwright-mcp/
 
 # Temporary files
 tmp/

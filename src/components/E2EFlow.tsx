@@ -22,6 +22,8 @@ interface Props {
 
 type TaskMode = 'custom' | 'auto';
 
+const MAX_STEPS = 10;
+
 export default function E2EFlow({ provider, apiKey }: Props) {
   const [taskMode, setTaskMode] = useState<TaskMode>('custom');
   const [taskDescription, setTaskDescription] = useState('');
@@ -71,11 +73,11 @@ export default function E2EFlow({ provider, apiKey }: Props) {
   function exportFrame(frameId: string): Promise<{ frameId: string; frameName: string; imageBase64: string }> {
     return new Promise(resolve => {
       resolveExportRef.current = resolve;
-      sendToPlugin({ 
-        type: 'export-with-options', 
-        mode: exportMode, 
+      sendToPlugin({
+        type: 'export-with-options',
+        mode: exportMode,
         scale: exportScale,
-        frameIds: [frameId]
+        frameIds: [frameId],
       });
     });
   }
@@ -92,12 +94,7 @@ export default function E2EFlow({ provider, apiKey }: Props) {
     setIsDiscovering(true);
     setError(null);
     try {
-      const raw = await callLLM(
-        provider,
-        apiKey,
-        [],
-        AUTO_DISCOVER_PROMPT(allFrames.map(f => f.name))
-      );
+      const raw = await callLLM(provider, apiKey, [], AUTO_DISCOVER_PROMPT(allFrames.map(f => f.name)));
       const parsed = extractJSON(raw);
       setDiscoveredTasks(parsed.tasks || []);
     } catch (err: any) {
@@ -115,7 +112,7 @@ export default function E2EFlow({ provider, apiKey }: Props) {
     setDiscoveredTasks([]);
   }
 
-  async function runAnalysis() {
+  async function runAgentLoop() {
     if (!apiKey) { setError(`No API key set for ${provider}. Go to Settings.`); return; }
     if (!taskDescription.trim()) { setError('Enter a task description first.'); return; }
     if (!startFrameId) { setError('Select a starting frame.'); return; }
@@ -123,57 +120,74 @@ export default function E2EFlow({ provider, apiKey }: Props) {
     setIsRunning(true);
     setSteps([]);
     setError(null);
+    agentActiveRef.current = true;
+    currentFrameIdRef.current = startFrameId;
+    stepCountRef.current = 0;
 
     try {
-      // Export the selected frame/section as image
-      const exported = await exportFrame(startFrameId);
-      
-      // Analyze the exported image with the task context
-      const prompt = `Analyze this Figma design for task: "${taskDescription}"
+      while (agentActiveRef.current && stepCountRef.current < MAX_STEPS) {
+        const frameId = currentFrameIdRef.current;
+        stepCountRef.current++;
 
-Respond with ONLY valid JSON, no other text:
-{"findings":[{"issue":"problem","location":"where","severity":"critical/major/minor","recommendation":"fix"}],"score":0-100,"summary":"2 sentences max"}`;
+        // 1. Export the current frame
+        const exported = await exportFrame(frameId);
 
-      const raw = await callLLM(provider, apiKey, [{ data: exported.imageBase64, mimeType: 'image/png' }], prompt);
-      console.log('[Themis] E2E LLM raw response:', raw.substring(0, 500));
-      const result = extractJSON(raw);
-      console.log('[Themis] E2E parsed result:', JSON.stringify(result));
+        // 2. Get prototype connections on this frame
+        const elements = await getInteractiveElements(frameId);
 
-      // Validate and normalize the response
-      const findings = Array.isArray(result?.findings) 
-        ? result.findings.filter((f: any) => f?.issue && f?.severity)
-        : [];
-      
-      const step: E2EStep = {
-        stepNumber: 1,
-        frameId: startFrameId,
-        frameName: exported.frameName,
-        agentReasoning: result?.summary || 'No summary provided',
-        elementClicked: null,
-        findings: findings,
-        isComplete: true,
-        isStuck: false,
-      };
+        // 3. Ask the LLM what to do next
+        const prompt = elements.length > 0
+          ? E2E_NAVIGATE_PROMPT(taskDescription, exported.frameName, elements)
+          : E2E_NO_ELEMENTS_PROMPT(taskDescription, exported.frameName);
 
-      setSteps([step]);
+        const raw = await callLLM(
+          provider,
+          apiKey,
+          [{ data: exported.imageBase64, mimeType: 'image/png' }],
+          prompt,
+        );
+        const result = extractJSON(raw);
+
+        // 4. Record the step
+        const step: E2EStep = {
+          stepNumber: stepCountRef.current,
+          frameId,
+          frameName: exported.frameName,
+          agentReasoning: result?.reasoning || '',
+          elementClicked: result?.elementToClick || null,
+          findings: result?.findings || [],
+          isComplete: result?.isComplete ?? false,
+          isStuck: result?.isStuck ?? false,
+        };
+
+        setSteps(prev => [...prev, step]);
+
+        // 5. Stop if task is done or agent is stuck
+        if (step.isComplete || step.isStuck || !step.elementClicked) break;
+
+        // 6. Follow the prototype connection to the next frame
+        const clicked = elements.find(e => e.name === step.elementClicked);
+        if (!clicked || clicked.destinationIds.length === 0) break;
+
+        currentFrameIdRef.current = clicked.destinationIds[0];
+      }
     } catch (err: any) {
-      setError(err.message || 'Analysis failed');
+      setError(err.message || 'Agent loop failed');
     } finally {
       setIsRunning(false);
+      agentActiveRef.current = false;
     }
   }
 
+  function stopAgent() {
+    agentActiveRef.current = false;
+  }
+
   const totalFindings = steps.reduce((acc, s) => acc + s.findings.length, 0);
+  const isComplete = steps.length > 0 && (steps[steps.length - 1].isComplete || steps[steps.length - 1].isStuck);
 
   return (
     <div className="flex flex-col h-full">
-      {/* Banner */}
-      <div className="bg-amber-50 border-b border-amber-200 px-4 py-2">
-        <p className="text-[10px] text-amber-700 text-center">
-          ⚠️ This feature is not ready at the moment. Please use Page Feedback instead.
-        </p>
-      </div>
-      
       {/* Config section */}
       <div className="p-4 border-b border-gray-100 space-y-3">
         {/* Mode toggle */}
@@ -183,9 +197,7 @@ Respond with ONLY valid JSON, no other text:
               key={m}
               onClick={() => setTaskMode(m)}
               className={`flex-1 text-xs py-1.5 rounded font-medium transition-colors ${
-                taskMode === m
-                  ? 'bg-gray-900 text-white'
-                  : 'text-gray-500 hover:text-gray-700'
+                taskMode === m ? 'bg-gray-900 text-white' : 'text-gray-500 hover:text-gray-700'
               }`}
             >
               {m === 'custom' ? 'Custom Task' : 'Auto Discover'}
@@ -213,9 +225,7 @@ Respond with ONLY valid JSON, no other text:
                   <span className="w-3 h-3 border-2 border-gray-300 border-t-gray-600 rounded-full animate-spin" />
                   Discovering…
                 </span>
-              ) : (
-                'Discover tasks from prototype'
-              )}
+              ) : 'Discover tasks from prototype'}
             </button>
 
             {discoveredTasks.length > 0 && (
@@ -254,57 +264,46 @@ Respond with ONLY valid JSON, no other text:
           </select>
         </div>
 
-        {/* Export Area */}
-        <div>
-          <label className="block text-[10px] font-semibold text-gray-400 uppercase tracking-wide mb-1">
-            Export Area
-          </label>
-          <div className="grid grid-cols-2 gap-2">
-            <button
-              onClick={() => setExportMode('selection')}
-              disabled={isRunning}
-              className={`py-2 px-2 rounded-md border text-xs font-medium transition-all disabled:opacity-40 ${
-                exportMode === 'selection'
-                  ? 'border-gray-900 bg-gray-900 text-white'
-                  : 'border-gray-200 bg-white text-gray-600 hover:border-gray-300'
-              }`}
-            >
-              Selection
-            </button>
-            <button
-              onClick={() => setExportMode('visible-area')}
-              disabled={isRunning}
-              className={`py-2 px-2 rounded-md border text-xs font-medium transition-all disabled:opacity-40 ${
-                exportMode === 'visible-area'
-                  ? 'border-gray-900 bg-gray-900 text-white'
-                  : 'border-gray-200 bg-white text-gray-600 hover:border-gray-300'
-              }`}
-            >
-              With Arrows
-            </button>
+        {/* Export options row */}
+        <div className="grid grid-cols-2 gap-2">
+          <div>
+            <label className="block text-[10px] font-semibold text-gray-400 uppercase tracking-wide mb-1">
+              Export Area
+            </label>
+            <div className="flex rounded-md border border-gray-200 p-0.5 gap-0.5">
+              {(['selection', 'visible-area'] as const).map(m => (
+                <button
+                  key={m}
+                  onClick={() => setExportMode(m)}
+                  disabled={isRunning}
+                  className={`flex-1 py-1 text-[10px] rounded font-medium transition-colors disabled:opacity-40 ${
+                    exportMode === m ? 'bg-gray-900 text-white' : 'text-gray-500 hover:text-gray-700'
+                  }`}
+                >
+                  {m === 'selection' ? 'Frame' : '+ Arrows'}
+                </button>
+              ))}
+            </div>
           </div>
-        </div>
 
-        {/* Export Quality */}
-        <div>
-          <label className="block text-[10px] font-semibold text-gray-400 uppercase tracking-wide mb-1">
-            Quality: {exportScale}x
-          </label>
-          <div className="grid grid-cols-4 gap-1">
-            {([1, 2, 3, 4] as const).map(scale => (
-              <button
-                key={scale}
-                onClick={() => setExportScale(scale)}
-                disabled={isRunning}
-                className={`py-1.5 rounded-md border text-xs font-medium transition-all disabled:opacity-40 ${
-                  exportScale === scale
-                    ? 'border-gray-900 bg-gray-900 text-white'
-                    : 'border-gray-200 bg-white text-gray-600 hover:border-gray-300'
-                }`}
-              >
-                {scale}x
-              </button>
-            ))}
+          <div>
+            <label className="block text-[10px] font-semibold text-gray-400 uppercase tracking-wide mb-1">
+              Quality
+            </label>
+            <div className="flex rounded-md border border-gray-200 p-0.5 gap-0.5">
+              {([1, 2, 3, 4] as const).map(scale => (
+                <button
+                  key={scale}
+                  onClick={() => setExportScale(scale)}
+                  disabled={isRunning}
+                  className={`flex-1 py-1 text-[10px] rounded font-medium transition-colors disabled:opacity-40 ${
+                    exportScale === scale ? 'bg-gray-900 text-white' : 'text-gray-500 hover:text-gray-700'
+                  }`}
+                >
+                  {scale}x
+                </button>
+              ))}
+            </div>
           </div>
         </div>
 
@@ -312,21 +311,30 @@ Respond with ONLY valid JSON, no other text:
           <div className="text-xs text-red-600 bg-red-50 rounded-md px-3 py-2">{error}</div>
         )}
 
-        <button
-          onClick={runAnalysis}
-          disabled={allFrames.length === 0 || isRunning}
-          className="w-full h-9 rounded-md bg-gray-900 text-white text-xs font-semibold hover:bg-gray-700 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
-        >
-          {isRunning ? 'Analyzing...' : 'Start Analysis'}
-        </button>
+        {isRunning ? (
+          <button
+            onClick={stopAgent}
+            className="w-full h-9 rounded-md bg-red-600 text-white text-xs font-semibold hover:bg-red-700 transition-colors"
+          >
+            Stop
+          </button>
+        ) : (
+          <button
+            onClick={runAgentLoop}
+            disabled={allFrames.length === 0}
+            className="w-full h-9 rounded-md bg-gray-900 text-white text-xs font-semibold hover:bg-gray-700 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+          >
+            {steps.length > 0 ? 'Run Again' : 'Start Test'}
+          </button>
+        )}
       </div>
 
       {/* Journey steps */}
       <div className="flex-1 overflow-y-auto p-4">
         {steps.length === 0 && !isRunning && (
           <div className="flex flex-col items-center justify-center h-full text-center py-12">
-            <p className="text-xs text-gray-400">No journey started yet</p>
-            <p className="text-[11px] text-gray-300 mt-1">Enter a task and click Start Analysis</p>
+            <p className="text-xs text-gray-400">No flow started yet</p>
+            <p className="text-[11px] text-gray-300 mt-1">Select a starting frame and describe the task</p>
           </div>
         )}
 
@@ -334,14 +342,22 @@ Respond with ONLY valid JSON, no other text:
           <div className="space-y-2">
             <div className="flex items-center justify-between mb-1">
               <span className="text-[10px] font-semibold text-gray-400 uppercase tracking-wide">
-                Journey · {steps.length} step{steps.length !== 1 ? 's' : ''}
+                Flow · {steps.length} step{steps.length !== 1 ? 's' : ''}
               </span>
-              {totalFindings > 0 && (
-                <span className="text-[10px] text-orange-600 font-medium">
-                  {totalFindings} issue{totalFindings !== 1 ? 's' : ''} found
-                </span>
-              )}
+              <div className="flex items-center gap-2">
+                {totalFindings > 0 && (
+                  <span className="text-[10px] text-orange-600 font-medium">
+                    {totalFindings} issue{totalFindings !== 1 ? 's' : ''}
+                  </span>
+                )}
+                {isComplete && (
+                  <span className={`text-[10px] font-semibold ${steps[steps.length - 1].isStuck ? 'text-yellow-600' : 'text-green-600'}`}>
+                    {steps[steps.length - 1].isStuck ? 'Stuck' : 'Complete'}
+                  </span>
+                )}
+              </div>
             </div>
+
             {steps.map((step, i) => (
               <StepCard
                 key={i}
@@ -349,10 +365,11 @@ Respond with ONLY valid JSON, no other text:
                 isActive={isRunning && i === steps.length - 1}
               />
             ))}
+
             {isRunning && (
               <div className="flex items-center gap-2 px-3 py-2 rounded-md bg-blue-50 border border-blue-100">
                 <span className="w-3 h-3 border-2 border-blue-200 border-t-blue-500 rounded-full animate-spin shrink-0" />
-                <span className="text-xs text-blue-600">Agent is navigating…</span>
+                <span className="text-xs text-blue-600">Agent navigating… step {stepCountRef.current}</span>
               </div>
             )}
           </div>

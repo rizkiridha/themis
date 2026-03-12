@@ -6,17 +6,14 @@ import E2EFlow from './components/E2EFlow';
 import Settings from './components/Settings';
 import LLMDropdown from './components/LLMDropdown';
 
-type Tab = 'page' | 'e2e';
-type View = 'main' | 'settings';
+type View = 'main' | 'e2e' | 'settings';
 
 const MIN_HEIGHT = 500;
 const MAX_HEIGHT = 900;
 const DEFAULT_WIDTH = 480;
-const DEFAULT_HEIGHT = 700;
 
 export default function App() {
   const [view, setView] = useState<View>('main');
-  const [activeTab, setActiveTab] = useState<Tab>('page');
   const [provider, setProvider] = useState<LLMProvider>('claude');
   const [apiKeys, setApiKeys] = useState<ApiKeys>({ claude: '', openai: '', gemini: '' });
   const dragStartY = useRef<number>(0);
@@ -91,33 +88,29 @@ export default function App() {
         </div>
       </header>
 
-      {/* Tabs */}
-      <div className="flex border-b border-gray-100 shrink-0 px-4">
-        {([
-          { key: 'page', label: 'Page Feedback' },
-          { key: 'e2e', label: 'E2E Flow' },
-        ] as { key: Tab; label: string }[]).map(tab => (
+      {/* Mode tabs */}
+      <div className="flex border-b border-gray-100 shrink-0">
+        {(['main', 'e2e'] as const).map(v => (
           <button
-            key={tab.key}
-            onClick={() => setActiveTab(tab.key)}
-            className={`py-2.5 px-1 mr-5 text-xs font-medium border-b-2 transition-colors ${
-              activeTab === tab.key
-                ? 'border-gray-900 text-gray-900'
-                : 'border-transparent text-gray-400 hover:text-gray-600'
+            key={v}
+            onClick={() => setView(v)}
+            className={`flex-1 py-2 text-[11px] font-semibold transition-colors ${
+              view === v
+                ? 'text-gray-900 border-b-2 border-gray-900 -mb-px'
+                : 'text-gray-400 hover:text-gray-600'
             }`}
           >
-            {tab.label}
+            {v === 'main' ? 'Analyze' : 'Test Flow'}
           </button>
         ))}
       </div>
 
-      {/* Tab content */}
+      {/* Content */}
       <div className="flex-1 overflow-y-auto">
-        {activeTab === 'page' ? (
-          <PageFeedback provider={provider} apiKey={apiKeys[provider]} />
-        ) : (
-          <E2EFlow provider={provider} apiKey={apiKeys[provider]} />
-        )}
+        {view === 'main'
+          ? <PageFeedback provider={provider} apiKey={apiKeys[provider]} />
+          : <E2EFlow provider={provider} apiKey={apiKeys[provider]} />
+        }
       </div>
 
       {/* Resize handle */}

@@ -3,12 +3,12 @@ export async function callGemini(
   prompt: string,
   apiKey: string
 ): Promise<string> {
-  const parts: any[] = [];
+  const requestParts: any[] = [];
 
   for (const img of images) {
-    parts.push({ inlineData: { mimeType: img.mimeType, data: img.data } });
+    requestParts.push({ inlineData: { mimeType: img.mimeType, data: img.data } });
   }
-  parts.push({ text: prompt });
+  requestParts.push({ text: prompt });
 
   const url = `https://generativelanguage.googleapis.com/v1/models/gemini-2.5-flash:generateContent?key=${apiKey}`;
 
@@ -16,8 +16,8 @@ export async function callGemini(
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify({
-      contents: [{ parts }],
-      generationConfig: { temperature: 0.7, maxOutputTokens: 4096 },
+      contents: [{ parts: requestParts }],
+      generationConfig: { temperature: 0.7, maxOutputTokens: 8192 },
     }),
   });
 
@@ -28,9 +28,17 @@ export async function callGemini(
 
   const data = await response.json();
   console.log('[Themis] Gemini response:', JSON.stringify(data).substring(0, 200));
-  const text = data.candidates?.[0]?.content?.parts?.[0]?.text;
-  if (!text) {
+
+  const responseParts = data.candidates?.[0]?.content?.parts;
+  const textBlocks = Array.isArray(responseParts)
+    ? responseParts
+        .filter((p: any) => p && typeof p.text === 'string')
+        .map((p: any) => p.text)
+    : [];
+
+  const combinedText = textBlocks.join('\n').trim();
+  if (!combinedText) {
     throw new Error(`Empty response from Gemini: ${JSON.stringify(data).substring(0, 200)}`);
   }
-  return text;
+  return combinedText;
 }

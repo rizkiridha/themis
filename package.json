@@ -5,12 +5,26 @@
   "scripts": {
     "build": "node build.js",
     "watch": "node build.js --watch",
-    "dev": "node build.js --watch"
+    "dev": "node build.js --watch",
+    "test:proto": "playwright test",
+    "test:proto:ui": "playwright test --ui",
+    "test:proto:report": "playwright show-report tests/report",
+    "test:auth": "playwright test --headed tests/auth/login.setup.js"
   },
-  "keywords": ["figma", "plugin", "ux", "ui", "design", "review", "ai", "llm"],
+  "keywords": [
+    "figma",
+    "plugin",
+    "ux",
+    "ui",
+    "design",
+    "review",
+    "ai",
+    "llm"
+  ],
   "license": "MIT",
   "devDependencies": {
     "@figma/plugin-typings": "^1.100.0",
+    "@playwright/test": "^1.58.2",
     "@types/react": "^18.3.0",
     "@types/react-dom": "^18.3.0",
     "autoprefixer": "^10.4.0",

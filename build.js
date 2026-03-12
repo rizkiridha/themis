@@ -10,8 +10,6 @@ if (!fs.existsSync(distDir)) {
   fs.mkdirSync(distDir, { recursive: true });
 }
 
-// Copy manifest
-fs.copyFileSync('manifest.json', path.join(distDir, 'manifest.json'));
 
 // Inline CSS + JS into HTML for Figma's plugin sandbox
 // (Figma loads ui.html as an inline string, so relative paths don't work)
